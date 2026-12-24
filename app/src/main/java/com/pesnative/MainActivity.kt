@@ -29,6 +29,10 @@ class MainActivity : Activity() {
 
     private lateinit var page: LinearLayout
 
+    private var analyzing = false
+    private var loadingDialog: AlertDialog? = null
+    private var destroyed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -39,9 +43,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
+    override fun onDestroy() {
+        destroyed = true
+        loadingDialog?.dismiss()
+        loadingDialog = null
+        super.onDestroy()
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun newPage() {
         val scroll = ScrollView(this)
@@ -170,11 +180,7 @@ class MainActivity : Activity() {
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
+        super.onActivityResult(requestCode, resultCode, data)
 
         if (requestCode != folderRequest ||
             resultCode != RESULT_OK
@@ -245,10 +251,7 @@ class MainActivity : Activity() {
             return
         }
 
-        val result = GameFolderInspector.inspect(
-            this,
-            uri
-        )
+        val result = GameFolderInspector.inspect(this, uri)
 
         val report = buildString {
             appendLine("RELATÓRIO PES 2019 NATIVE")
@@ -259,21 +262,13 @@ class MainActivity : Activity() {
             } else {
                 appendLine("Acesso à pasta: OK")
                 appendLine("Itens: ${result.entries.size}")
-
-                val directories = result.entries.count {
-                    it.isDirectory
-                }
-
-                val files = result.entries.count {
-                    !it.isDirectory
-                }
-
-                appendLine("Pastas: $directories")
-                appendLine("Arquivos: $files")
                 appendLine(
-                    "Executáveis: ${result.executables.size}"
+                    "Pastas: ${result.entries.count { it.isDirectory }}"
                 )
-
+                appendLine(
+                    "Arquivos: ${result.entries.count { !it.isDirectory }}"
+                )
+                appendLine("Executáveis: ${result.executables.size}")
                 appendLine()
                 appendLine("ARQUIVOS .EXE")
                 appendLine("--------------------------")
@@ -281,9 +276,7 @@ class MainActivity : Activity() {
                 if (result.executables.isEmpty()) {
                     appendLine("Nenhum .exe encontrado na raiz.")
                 } else {
-                    result.executables.forEach {
-                        appendLine(it)
-                    }
+                    result.executables.forEach { appendLine(it) }
                 }
 
                 appendLine()
@@ -314,6 +307,8 @@ class MainActivity : Activity() {
     }
 
     private fun showExecutableSelection() {
+        if (analyzing) return
+
         if (!hasFolderAccess()) {
             showFolderSetup()
             return
@@ -334,6 +329,8 @@ class MainActivity : Activity() {
     }
 
     private fun analyzeExecutable(fileName: String) {
+        if (analyzing) return
+
         val uri = folderUri()
 
         if (uri == null || !hasFolderAccess()) {
@@ -341,23 +338,60 @@ class MainActivity : Activity() {
             return
         }
 
-        val result = PeAnalyzer.analyzeGame(
-            context = this,
-            treeUri = uri,
-            fileName = fileName
-        )
+        analyzing = true
 
-        val title = if (result.success) {
-            "Análise PE concluída"
-        } else {
-            "Erro na análise PE"
-        }
+        loadingDialog = AlertDialog.Builder(this)
+            .setTitle("Analisando executável")
+            .setMessage(
+                "Arquivo: $fileName\n\n" +
+                "Lendo cabeçalhos PE, seções e importações.\n\n" +
+                "Aguarde a conclusão da análise."
+            )
+            .setCancelable(false)
+            .create()
 
-        showReport(
-            title = title,
-            report = result.report,
-            allowFolderChange = false
-        )
+        loadingDialog?.show()
+
+        val appContext = applicationContext
+
+        Thread {
+            val result = try {
+                PeAnalyzer.analyzeGame(
+                    context = appContext,
+                    treeUri = uri,
+                    fileName = fileName
+                )
+            } catch (e: Exception) {
+                PeAnalyzer.AnalysisResult(
+                    success = false,
+                    report = "Erro na análise: " +
+                        (e.message ?: "Erro desconhecido.")
+                )
+            }
+
+            runOnUiThread {
+                analyzing = false
+
+                if (destroyed || isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+
+                loadingDialog?.dismiss()
+                loadingDialog = null
+
+                val title = if (result.success) {
+                    "Análise PE concluída"
+                } else {
+                    "Erro na análise PE"
+                }
+
+                showReport(
+                    title = title,
+                    report = result.report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
     }
 
     private fun showReport(
@@ -365,9 +399,21 @@ class MainActivity : Activity() {
         report: String,
         allowFolderChange: Boolean
     ) {
+        val reportText = TextView(this).apply {
+            text = report
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+
+        val scroll = ScrollView(this).apply {
+            addView(reportText)
+        }
+
         val builder = AlertDialog.Builder(this)
             .setTitle(title)
-            .setMessage(report)
+            .setView(scroll)
             .setPositiveButton("Copiar relatório") { _, _ ->
                 copyReport(report)
             }
@@ -409,17 +455,11 @@ class MainActivity : Activity() {
             return
         }
 
-        val result = GameFolderInspector.inspect(
-            this,
-            uri
-        )
+        val result = GameFolderInspector.inspect(this, uri)
 
         when {
             result.error != null -> {
-                message(
-                    "Erro de leitura",
-                    result.error
-                )
+                message("Erro de leitura", result.error)
             }
 
             result.executables.isEmpty() -> {
@@ -462,8 +502,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setSingleChoiceItems(
-                options,
-                current
+                options, current
             ) { dialog, index ->
                 prefs.edit()
                     .putInt(key, index)
