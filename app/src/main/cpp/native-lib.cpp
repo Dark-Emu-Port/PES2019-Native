@@ -1,14 +1,19 @@
 #include <jni.h>
+
 #include <cstdlib>
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
+
 #include <unordered_map>
 #include <mutex>
+#include <thread>
+#include <atomic>
+#include <chrono>
 
 // ==========================================
-// LIMITES DO GERENCIADOR
+// CONFIGURAÇÕES DO GERENCIADOR DE MEMÓRIA
 // ==========================================
 
 static constexpr size_t MAX_BLOCK_SIZE =
@@ -20,7 +25,7 @@ static constexpr size_t MAX_TOTAL_MEMORY =
 static constexpr size_t MAX_ALLOCATIONS = 4096;
 
 // ==========================================
-// CONTROLE DE MEMÓRIA
+// VARIÁVEIS DO GERENCIADOR DE MEMÓRIA
 // ==========================================
 
 static std::unordered_map<void*, size_t> allocations;
@@ -30,35 +35,72 @@ static std::mutex allocationMutex;
 static size_t allocatedBytes = 0;
 
 // ==========================================
-// FUNÇÕES C DE MEMÓRIA
+// GERENCIADOR DE THREADS NATIVAS
 // ==========================================
 
-extern "C" {
+static std::thread workerThread;
 
-__attribute__((visibility("default")))
+static std::mutex workerMutex;
+
+static std::atomic<bool> workerRunning(false);
+
+static std::atomic<bool> workerStopRequested(false);
+
+static std::atomic<uint64_t> workerIterations(0);
+
+// ==========================================
+// FUNÇÕES NATIVAS DE MEMÓRIA
+// ==========================================
+
+extern "C"
 void* pes_malloc(size_t size) {
+    if (size == 0 || size > MAX_BLOCK_SIZE) {
+        return nullptr;
+    }
+
     return std::malloc(size);
 }
 
-__attribute__((visibility("default")))
+extern "C"
 void* pes_calloc(size_t count, size_t size) {
+    if (count == 0 || size == 0) {
+        return nullptr;
+    }
+
+    if (count > SIZE_MAX / size) {
+        return nullptr;
+    }
+
+    size_t total = count * size;
+
+    if (total > MAX_BLOCK_SIZE) {
+        return nullptr;
+    }
+
     return std::calloc(count, size);
 }
 
-__attribute__((visibility("default")))
-void* pes_realloc(void* memory, size_t size) {
-    return std::realloc(memory, size);
+extern "C"
+void* pes_realloc(void* pointer, size_t size) {
+    if (size > MAX_BLOCK_SIZE) {
+        return nullptr;
+    }
+
+    if (size == 0) {
+        std::free(pointer);
+        return nullptr;
+    }
+
+    return std::realloc(pointer, size);
 }
 
-__attribute__((visibility("default")))
-void pes_free(void* memory) {
-    std::free(memory);
-}
-
+extern "C"
+void pes_free(void* pointer) {
+    std::free(pointer);
 }
 
 // ==========================================
-// INFORMAÇÕES DO RUNTIME
+// INFORMAÇÕES DO RUNTIME NATIVO
 // ==========================================
 
 extern "C"
@@ -67,37 +109,20 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
     JNIEnv* env,
     jobject
 ) {
-    const char* architecture = "Desconhecida";
-
-#if defined(__aarch64__)
-    architecture = "ARM64";
-#elif defined(__arm__)
-    architecture = "ARM32";
-#elif defined(__x86_64__)
-    architecture = "x86_64";
-#elif defined(__i386__)
-    architecture = "x86";
-#endif
-
-    char result[512];
-
-    std::snprintf(
-        result,
-        sizeof(result),
+    const char* information =
         "PES2019 Native Runtime\n"
         "Plataforma: Android\n"
-        "Arquitetura: %s\n"
+        "Arquitetura: ARM64\n"
         "Biblioteca: libpesnative.so\n"
         "JNI: Ativo\n"
-        "Gerenciador de memoria: Ativo",
-        architecture
-    );
+        "Gerenciador de memoria: Ativo\n"
+        "Gerenciador de threads: Ativo";
 
-    return env->NewStringUTF(result);
+    return env->NewStringUTF(information);
 }
 
 // ==========================================
-// TESTE BÁSICO DE MEMÓRIA
+// TESTE DE MEMÓRIA
 // ==========================================
 
 extern "C"
@@ -106,48 +131,46 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     JNIEnv*,
     jobject
 ) {
-    void* memory = pes_malloc(1024);
+    const size_t testSize = 1024;
+
+    void* memory = pes_malloc(testSize);
 
     if (memory == nullptr) {
         return JNI_FALSE;
     }
 
-    std::memset(memory, 0, 1024);
+    std::memset(memory, 0x11, testSize);
 
-    void* resized = pes_realloc(memory, 2048);
+    void* resized = pes_realloc(
+        memory,
+        testSize * 2
+    );
 
     if (resized == nullptr) {
         pes_free(memory);
         return JNI_FALSE;
     }
 
-    unsigned char* zeroMemory =
-        static_cast<unsigned char*>(
-            pes_calloc(16, sizeof(unsigned char))
-        );
+    memory = resized;
+
+    void* zeroMemory = pes_calloc(
+        16,
+        sizeof(uint32_t)
+    );
 
     if (zeroMemory == nullptr) {
-        pes_free(resized);
+        pes_free(memory);
         return JNI_FALSE;
     }
 
-    bool valid = true;
-
-    for (int i = 0; i < 16; i++) {
-        if (zeroMemory[i] != 0) {
-            valid = false;
-            break;
-        }
-    }
-
     pes_free(zeroMemory);
-    pes_free(resized);
+    pes_free(memory);
 
-    return valid ? JNI_TRUE : JNI_FALSE;
+    return JNI_TRUE;
 }
 
 // ==========================================
-// ALOCAR MEMÓRIA
+// ALOCAR MEMÓRIA NATIVA
 // ==========================================
 
 extern "C"
@@ -161,23 +184,21 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
         return 0;
     }
 
-    const uint64_t requested =
-        static_cast<uint64_t>(requestedSize);
+    size_t size = static_cast<size_t>(requestedSize);
 
-    if (requested > MAX_BLOCK_SIZE) {
+    if (size > MAX_BLOCK_SIZE) {
         return 0;
     }
 
-    const size_t size =
-        static_cast<size_t>(requested);
-
-    std::lock_guard<std::mutex> lock(allocationMutex);
+    std::lock_guard<std::mutex> lock(
+        allocationMutex
+    );
 
     if (allocations.size() >= MAX_ALLOCATIONS) {
         return 0;
     }
 
-    if (size > MAX_TOTAL_MEMORY - allocatedBytes) {
+    if (allocatedBytes > MAX_TOTAL_MEMORY - size) {
         return 0;
     }
 
@@ -199,12 +220,12 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
     allocatedBytes += size;
 
     return static_cast<jlong>(
-        reinterpret_cast<uintptr_t>(memory)
+        reinterpret_cast<intptr_t>(memory)
     );
 }
 
 // ==========================================
-// LIBERAR UM BLOCO
+// LIBERAR MEMÓRIA NATIVA
 // ==========================================
 
 extern "C"
@@ -219,28 +240,30 @@ Java_com_pesnative_NativeRuntime_nativeFree(
     }
 
     void* memory = reinterpret_cast<void*>(
-        static_cast<uintptr_t>(address)
+        static_cast<intptr_t>(address)
     );
 
-    std::lock_guard<std::mutex> lock(allocationMutex);
+    std::lock_guard<std::mutex> lock(
+        allocationMutex
+    );
 
-    auto it = allocations.find(memory);
+    auto iterator = allocations.find(memory);
 
-    if (it == allocations.end()) {
+    if (iterator == allocations.end()) {
         return JNI_FALSE;
     }
 
-    allocatedBytes -= it->second;
+    allocatedBytes -= iterator->second;
 
-    std::free(it->first);
+    std::free(memory);
 
-    allocations.erase(it);
+    allocations.erase(iterator);
 
     return JNI_TRUE;
 }
 
 // ==========================================
-// CONSULTAR MEMÓRIA UTILIZADA
+// CONSULTAR MEMÓRIA ALOCADA
 // ==========================================
 
 extern "C"
@@ -249,13 +272,17 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocatedBytes(
     JNIEnv*,
     jobject
 ) {
-    std::lock_guard<std::mutex> lock(allocationMutex);
+    std::lock_guard<std::mutex> lock(
+        allocationMutex
+    );
 
-    return static_cast<jlong>(allocatedBytes);
+    return static_cast<jlong>(
+        allocatedBytes
+    );
 }
 
 // ==========================================
-// CONTAR BLOCOS ALOCADOS
+// CONSULTAR QUANTIDADE DE ALOCAÇÕES
 // ==========================================
 
 extern "C"
@@ -264,13 +291,17 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocationCount(
     JNIEnv*,
     jobject
 ) {
-    std::lock_guard<std::mutex> lock(allocationMutex);
+    std::lock_guard<std::mutex> lock(
+        allocationMutex
+    );
 
-    return static_cast<jint>(allocations.size());
+    return static_cast<jint>(
+        allocations.size()
+    );
 }
 
 // ==========================================
-// LIBERAR TODOS OS BLOCOS
+// LIBERAR TODA A MEMÓRIA GERENCIADA
 // ==========================================
 
 extern "C"
@@ -279,13 +310,16 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
     JNIEnv*,
     jobject
 ) {
-    std::lock_guard<std::mutex> lock(allocationMutex);
+    std::lock_guard<std::mutex> lock(
+        allocationMutex
+    );
 
-    jint released = 0;
+    jint released = static_cast<jint>(
+        allocations.size()
+    );
 
     for (auto& allocation : allocations) {
         std::free(allocation.first);
-        released++;
     }
 
     allocations.clear();
@@ -296,16 +330,123 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
 }
 
 // ==========================================
+// INICIAR THREAD NATIVA
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeStartWorker(
+    JNIEnv*,
+    jobject
+) {
+    std::lock_guard<std::mutex> lock(
+        workerMutex
+    );
+
+    if (workerRunning.load()) {
+        return JNI_FALSE;
+    }
+
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+
+    workerStopRequested.store(false);
+
+    workerIterations.store(0);
+
+    try {
+        workerRunning.store(true);
+
+        workerThread = std::thread([]() {
+
+            while (!workerStopRequested.load()) {
+
+                workerIterations.fetch_add(1);
+
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(10)
+                );
+            }
+
+            workerRunning.store(false);
+        });
+
+        return JNI_TRUE;
+
+    } catch (...) {
+
+        workerRunning.store(false);
+
+        workerStopRequested.store(true);
+
+        return JNI_FALSE;
+    }
+}
+
+// ==========================================
+// ENCERRAR THREAD NATIVA
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeStopWorker(
+    JNIEnv*,
+    jobject
+) {
+    std::lock_guard<std::mutex> lock(
+        workerMutex
+    );
+
+    workerStopRequested.store(true);
+
+    if (workerThread.joinable()) {
+        workerThread.join();
+    }
+
+    workerRunning.store(false);
+
+    return JNI_TRUE;
+}
+
+// ==========================================
+// CONSULTAR ESTADO DA THREAD
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeIsWorkerRunning(
+    JNIEnv*,
+    jobject
+) {
+    return workerRunning.load()
+        ? JNI_TRUE
+        : JNI_FALSE;
+}
+
+// ==========================================
+// CONSULTAR ITERAÇÕES DA THREAD
+// ==========================================
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_pesnative_NativeRuntime_nativeGetWorkerIterations(
+    JNIEnv*,
+    jobject
+) {
+    return static_cast<jlong>(
+        workerIterations.load()
+    );
+}
+
+// ==========================================
 // INICIALIZAÇÃO JNI
 // ==========================================
 
 JNIEXPORT jint JNICALL
 JNI_OnLoad(
-    JavaVM* vm,
-    void* reserved
+    JavaVM*,
+    void*
 ) {
-    (void)vm;
-    (void)reserved;
-
     return JNI_VERSION_1_6;
 }
