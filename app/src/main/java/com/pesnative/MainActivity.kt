@@ -2,7 +2,11 @@ package com.pesnative
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -12,6 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
@@ -23,6 +28,20 @@ class MainActivity : Activity() {
     private val folderRequest = 1001
 
     private lateinit var page: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        if (hasFolderAccess()) {
+            showHome()
+        } else {
+            showFolderSetup()
+        }
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
 
     private fun newPage() {
         val scroll = ScrollView(this)
@@ -37,10 +56,6 @@ class MainActivity : Activity() {
         setContentView(scroll)
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
-
     private fun heading(value: String) {
         val view = TextView(this).apply {
             text = value
@@ -50,6 +65,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(20))
         }
+
         page.addView(view)
     }
 
@@ -61,6 +77,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(16))
         }
+
         page.addView(view)
     }
 
@@ -73,10 +90,9 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 16f
             setTextColor(Color.WHITE)
-            backgroundTintList =
-                android.content.res.ColorStateList.valueOf(
-                    Color.rgb(35, 83, 150)
-                )
+            backgroundTintList = ColorStateList.valueOf(
+                Color.rgb(35, 83, 150)
+            )
             setOnClickListener { action() }
         }
 
@@ -109,19 +125,8 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        if (hasFolderAccess()) {
-            showHome()
-        } else {
-            showFolderSetup()
-        }
-    }
-
     private fun showFolderSetup() {
         newPage()
-
         heading("PES 2019 Native")
 
         paragraph(
@@ -200,7 +205,6 @@ class MainActivity : Activity() {
 
     private fun showHome() {
         newPage()
-
         heading("PES 2019 Native")
         paragraph("Launcher Android • ARM64")
 
@@ -243,14 +247,25 @@ class MainActivity : Activity() {
         )
 
         val report = buildString {
-            appendLine("ANÁLISE DA PASTA")
-            appendLine("--------------------------")
+            appendLine("RELATÓRIO PES 2019 NATIVE")
+            appendLine("==========================")
 
             if (result.error != null) {
                 appendLine("Erro: ${result.error}")
             } else {
                 appendLine("Acesso à pasta: OK")
                 appendLine("Itens: ${result.entries.size}")
+
+                val directories = result.entries.count {
+                    it.isDirectory
+                }
+
+                val files = result.entries.count {
+                    !it.isDirectory
+                }
+
+                appendLine("Pastas: $directories")
+                appendLine("Arquivos: $files")
                 appendLine(
                     "Executáveis: ${result.executables.size}"
                 )
@@ -281,16 +296,42 @@ class MainActivity : Activity() {
                     appendLine("$type ${entry.name}")
                 }
             }
+
+            appendLine()
+            appendLine("==========================")
+            appendLine("FIM DO RELATÓRIO")
         }
 
         AlertDialog.Builder(this)
             .setTitle("Relatório do PES 2019")
             .setMessage(report)
-            .setPositiveButton("Fechar", null)
+            .setPositiveButton("Copiar relatório") { _, _ ->
+                copyReport(report)
+            }
+            .setNegativeButton("Fechar", null)
             .setNeutralButton("Alterar pasta") { _, _ ->
                 selectFolder()
             }
             .show()
+    }
+
+    private fun copyReport(report: String) {
+        val clipboard = getSystemService(
+            Context.CLIPBOARD_SERVICE
+        ) as ClipboardManager
+
+        val clip = ClipData.newPlainText(
+            "Relatório PES 2019",
+            report
+        )
+
+        clipboard.setPrimaryClip(clip)
+
+        Toast.makeText(
+            this,
+            "Relatório copiado!",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun checkGame() {
