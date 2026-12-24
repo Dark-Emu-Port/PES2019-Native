@@ -3,13 +3,15 @@ package com.pesnative
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
-import android.widget.*
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 
 class MainActivity : Activity() {
 
@@ -17,10 +19,95 @@ class MainActivity : Activity() {
         getSharedPreferences("pes_settings", MODE_PRIVATE)
     }
 
-    private val bgColor = Color.rgb(15, 20, 32)
-    private val accentColor = Color.rgb(38, 104, 230)
     private val folderKey = "game_folder_uri"
     private val folderRequest = 1001
+
+    private lateinit var page: LinearLayout
+
+    private fun newPage() {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(Color.rgb(15, 20, 30))
+
+        page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(32), dp(24), dp(24))
+        }
+
+        scroll.addView(page)
+        setContentView(scroll)
+    }
+
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun heading(value: String) {
+        val view = TextView(this).apply {
+            text = value
+            textSize = 26f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(20))
+        }
+        page.addView(view)
+    }
+
+    private fun paragraph(value: String) {
+        val view = TextView(this).apply {
+            text = value
+            textSize = 16f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(16))
+        }
+        page.addView(view)
+    }
+
+    private fun button(
+        label: String,
+        action: () -> Unit
+    ) {
+        val view = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            backgroundTintList =
+                android.content.res.ColorStateList.valueOf(
+                    Color.rgb(35, 83, 150)
+                )
+            setOnClickListener { action() }
+        }
+
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(54)
+        ).apply {
+            bottomMargin = dp(10)
+        }
+
+        page.addView(view, params)
+    }
+
+    private fun folderUri(): Uri? {
+        val saved = prefs.getString(folderKey, null)
+            ?: return null
+
+        return try {
+            Uri.parse(saved)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun hasFolderAccess(): Boolean {
+        val uri = folderUri() ?: return false
+
+        return contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,42 +119,57 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun hasFolderAccess(): Boolean {
-        val saved = prefs.getString(folderKey, null)
-            ?: return false
+    private fun showFolderSetup() {
+        newPage()
 
-        val uri = Uri.parse(saved)
+        heading("PES 2019 Native")
 
-        return contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission
+        paragraph(
+            "Selecione a pasta que contém os arquivos " +
+            "originais do PES 2019 para PC."
+        )
+
+        button("Selecionar pasta do jogo") {
+            selectFolder()
+        }
+
+        button("Sair") {
+            finish()
         }
     }
 
     private fun selectFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        val intent = Intent(
+            Intent.ACTION_OPEN_DOCUMENT_TREE
+        ).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
         }
 
         try {
             startActivityForResult(intent, folderRequest)
         } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Não foi possível abrir o seletor de pastas.",
-                Toast.LENGTH_LONG
-            ).show()
+            message(
+                "Erro",
+                "Não foi possível abrir o seletor de pastas."
+            )
         }
     }
 
-    @Deprecated("Deprecated in Android")
+    @Deprecated("Usado para seleção da pasta")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
 
         if (requestCode != folderRequest ||
             resultCode != RESULT_OK
@@ -76,221 +178,264 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
 
         try {
-            val flags = data.flags and
+            contentResolver.takePersistableUriPermission(
+                uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
-
-            contentResolver.takePersistableUriPermission(uri, flags)
+            )
 
             prefs.edit()
                 .putString(folderKey, uri.toString())
                 .apply()
 
             showHome()
-        } catch (e: SecurityException) {
-            Toast.makeText(
-                this,
-                "Não foi possível salvar a permissão da pasta.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
+            showFolderReport()
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    private fun newPage(): LinearLayout {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgColor)
-            setPadding(dp(24), dp(16), dp(24), dp(16))
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bgColor)
-            isFillViewport = true
-        }
-
-        scroll.addView(page)
-        setContentView(scroll)
-        return page
-    }
-
-    private fun heading(
-        page: LinearLayout,
-        text: String,
-        size: Float = 26f
-    ) {
-        page.addView(TextView(this).apply {
-            this.text = text
-            textSize = size
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, dp(12))
-        })
-    }
-
-    private fun button(
-        page: LinearLayout,
-        text: String,
-        action: () -> Unit
-    ) {
-        page.addView(Button(this).apply {
-            this.text = text
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(accentColor)
-            setOnClickListener { action() }
-        })
-    }
-
-    private fun showFolderSetup() {
-        val page = newPage()
-        heading(page, "PES 2019 Native", 32f)
-        heading(page, "Configuração inicial", 20f)
-        heading(
-            page,
-            "Selecione a pasta que contém os arquivos do PES 2019 para PC.",
-            16f
-        )
-
-        button(page, "Selecionar pasta do jogo") {
-            selectFolder()
-        }
-
-        button(page, "Sair") {
-            finish()
+        } catch (e: Exception) {
+            message(
+                "Erro de permissão",
+                e.message ?: "Selecione a pasta novamente."
+            )
         }
     }
 
     private fun showHome() {
-        val page = newPage()
-        heading(page, "PES 2019 Native", 32f)
-        heading(page, "Launcher Android • v0.2.0", 16f)
-        heading(page, "Pasta do jogo vinculada", 16f)
+        newPage()
 
-        button(page, "Iniciar jogo") {
-            AlertDialog.Builder(this)
-                .setTitle("Runtime indisponível")
-                .setMessage(
-                    "A pasta está vinculada, mas o motor de execução " +
-                    "do jogo ainda não foi integrado."
-                )
-                .setPositiveButton("OK", null)
-                .show()
+        heading("PES 2019 Native")
+        paragraph("Launcher Android • ARM64")
+
+        button("Iniciar jogo") {
+            checkGame()
         }
 
-        button(page, "Gráficos e desempenho") {
+        button("Analisar pasta do jogo") {
+            showFolderReport()
+        }
+
+        button("Configurações gráficas") {
             showGraphics()
         }
 
-        button(page, "Controles") {
+        button("Configurações de controles") {
             showControls()
         }
 
-        button(page, "Alterar pasta do jogo") {
+        button("Alterar pasta do jogo") {
             selectFolder()
         }
 
-        button(page, "Sair") {
+        button("Sair") {
             finish()
         }
     }
 
-    private fun choice(
-        page: LinearLayout,
-        label: String,
-        key: String,
-        options: List<String>,
-        defaultIndex: Int
-    ) {
-        heading(page, label, 16f)
+    private fun showFolderReport() {
+        val uri = folderUri()
 
-        val spinner = Spinner(this)
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            options
-        )
-        adapter.setDropDownViewResource(
-            android.R.layout.simple_spinner_dropdown_item
-        )
-        spinner.adapter = adapter
-        spinner.setSelection(
-            prefs.getInt(key, defaultIndex).coerceIn(options.indices)
-        )
-        page.addView(spinner)
-
-        spinner.onItemSelectedListener =
-            object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(
-                    parent: AdapterView<*>?,
-                    view: View?,
-                    position: Int,
-                    id: Long
-                ) {
-                    prefs.edit().putInt(key, position).apply()
-                }
-
-                override fun onNothingSelected(
-                    parent: AdapterView<*>?
-                ) {}
-            }
-    }
-
-    private fun showGraphics() {
-        val page = newPage()
-        heading(page, "Gráficos e desempenho")
-
-        choice(
-            page, "Resolução", "resolution",
-            listOf("720p", "900p", "1080p"), 0
-        )
-        choice(
-            page, "Qualidade gráfica", "quality",
-            listOf("Baixa", "Média", "Alta"), 1
-        )
-        choice(
-            page, "Limite de FPS", "fps",
-            listOf("30 FPS", "45 FPS", "60 FPS"), 0
-        )
-
-        button(page, "Voltar") { showHome() }
-    }
-
-    private fun showControls() {
-        val page = newPage()
-        heading(page, "Controles")
-
-        choice(
-            page, "Modo de controle", "control_mode",
-            listOf("Virtual", "Gamepad", "Automático"), 2
-        )
-
-        heading(page, "Opacidade dos botões virtuais", 16f)
-
-        val opacity = SeekBar(this).apply {
-            max = 100
-            progress = prefs.getInt("opacity", 70)
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
         }
-        page.addView(opacity)
 
-        opacity.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(
-                    seekBar: SeekBar?,
-                    progress: Int,
-                    fromUser: Boolean
-                ) {
-                    if (fromUser) {
-                        prefs.edit().putInt("opacity", progress).apply()
+        val result = GameFolderInspector.inspect(
+            this,
+            uri
+        )
+
+        val report = buildString {
+            appendLine("ANÁLISE DA PASTA")
+            appendLine("--------------------------")
+
+            if (result.error != null) {
+                appendLine("Erro: ${result.error}")
+            } else {
+                appendLine("Acesso à pasta: OK")
+                appendLine("Itens: ${result.entries.size}")
+                appendLine(
+                    "Executáveis: ${result.executables.size}"
+                )
+
+                appendLine()
+                appendLine("ARQUIVOS .EXE")
+                appendLine("--------------------------")
+
+                if (result.executables.isEmpty()) {
+                    appendLine("Nenhum .exe encontrado na raiz.")
+                } else {
+                    result.executables.forEach {
+                        appendLine(it)
                     }
                 }
 
-                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                appendLine()
+                appendLine("CONTEÚDO DA PASTA")
+                appendLine("--------------------------")
+
+                result.entries.forEach { entry ->
+                    val type = if (entry.isDirectory) {
+                        "[PASTA]"
+                    } else {
+                        "[ARQUIVO]"
+                    }
+
+                    appendLine("$type ${entry.name}")
+                }
             }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Relatório do PES 2019")
+            .setMessage(report)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Alterar pasta") { _, _ ->
+                selectFolder()
+            }
+            .show()
+    }
+
+    private fun checkGame() {
+        val uri = folderUri()
+
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        val result = GameFolderInspector.inspect(
+            this,
+            uri
         )
 
-        button(page, "Voltar") { showHome() }
+        when {
+            result.error != null -> {
+                message(
+                    "Erro de leitura",
+                    result.error
+                )
+            }
+
+            result.executables.isEmpty() -> {
+                AlertDialog.Builder(this)
+                    .setTitle("Executável não encontrado")
+                    .setMessage(
+                        "Nenhum arquivo .exe foi encontrado " +
+                        "na raiz da pasta selecionada. " +
+                        "Confira se ela contém os arquivos " +
+                        "principais do jogo."
+                    )
+                    .setPositiveButton("Analisar") { _, _ ->
+                        showFolderReport()
+                    }
+                    .setNegativeButton("Alterar pasta") { _, _ ->
+                        selectFolder()
+                    }
+                    .show()
+            }
+
+            else -> {
+                message(
+                    "Verificação concluída",
+                    "Executáveis encontrados:\n\n" +
+                    result.executables.joinToString("\n") +
+                    "\n\nO runtime ainda não foi implementado. " +
+                    "O próximo passo será analisar o " +
+                    "executável principal."
+                )
+            }
+        }
+    }
+
+    private fun choice(
+        title: String,
+        key: String,
+        options: Array<String>
+    ) {
+        val current = prefs.getInt(key, 0)
+            .coerceIn(0, options.lastIndex)
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(
+                options,
+                current
+            ) { dialog, index ->
+                prefs.edit()
+                    .putInt(key, index)
+                    .apply()
+
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showGraphics() {
+        newPage()
+        heading("Gráficos")
+
+        button("Resolução") {
+            choice(
+                "Resolução",
+                "resolution",
+                arrayOf("720p", "900p", "1080p")
+            )
+        }
+
+        button("Qualidade gráfica") {
+            choice(
+                "Qualidade",
+                "quality",
+                arrayOf("Baixa", "Média", "Alta")
+            )
+        }
+
+        button("Limite de FPS") {
+            choice(
+                "FPS",
+                "fps",
+                arrayOf("30 FPS", "60 FPS")
+            )
+        }
+
+        paragraph(
+            "As opções são salvas para uso futuro pelo runtime."
+        )
+
+        button("Voltar") {
+            showHome()
+        }
+    }
+
+    private fun showControls() {
+        newPage()
+        heading("Controles")
+
+        button("Modo de controle") {
+            choice(
+                "Modo de controle",
+                "control_mode",
+                arrayOf("Toque", "Gamepad")
+            )
+        }
+
+        paragraph(
+            "A integração dos controles com o jogo " +
+            "será implementada posteriormente."
+        )
+
+        button("Voltar") {
+            showHome()
+        }
+    }
+
+    private fun message(
+        title: String,
+        content: String
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(content)
+            .setPositiveButton("OK", null)
+            .show()
     }
 }
