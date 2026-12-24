@@ -236,6 +236,10 @@ class MainActivity : Activity() {
             showDependencyMap()
         }
 
+        button("Analisar bibliotecas DLL") {
+            showLibraryReport()
+        }
+
         button("Configurações gráficas") {
             showGraphics()
         }
@@ -476,6 +480,76 @@ class MainActivity : Activity() {
                         "Erro no mapa de dependências"
                     },
                     report = result.second,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    // NOVO: inventário de bibliotecas DLL
+    private fun showLibraryReport() {
+        if (analyzing) return
+
+        val uri = folderUri()
+
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        startLoading(
+            "Analisando bibliotecas DLL",
+            "Lendo as importações de PES2019.exe.\n\n" +
+            "Identificando as DLLs na pasta do jogo e " +
+            "verificando suas arquiteturas.\n\n" +
+            "Aguarde a conclusão."
+        )
+
+        val appContext = applicationContext
+
+        Thread {
+            val result = try {
+                val analysis = PeAnalyzer.analyzeGame(
+                    context = appContext,
+                    treeUri = uri,
+                    fileName = "PES2019.exe"
+                )
+
+                if (!analysis.success) {
+                    GameLibraryInspector.InspectionResult(
+                        success = false,
+                        report = "Não foi possível analisar " +
+                            "PES2019.exe.\n\n" + analysis.report
+                    )
+                } else {
+                    val importedNames = analysis.imports.map {
+                        it.name
+                    }
+
+                    GameLibraryInspector.inspect(
+                        context = appContext,
+                        treeUri = uri,
+                        importedNames = importedNames
+                    )
+                }
+            } catch (e: Exception) {
+                GameLibraryInspector.InspectionResult(
+                    success = false,
+                    report = "Erro na análise de bibliotecas:\n" +
+                        (e.message ?: "Erro desconhecido.")
+                )
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = if (result.success) {
+                        "Relatório de bibliotecas DLL"
+                    } else {
+                        "Erro na análise de bibliotecas"
+                    },
+                    report = result.report,
                     allowFolderChange = false
                 )
             }
