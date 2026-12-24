@@ -1,10 +1,10 @@
 package com.pesnative
 
 /**
- * Preparação da camada de comunicação com código nativo.
+ * Comunicação entre Kotlin e a biblioteca nativa PES2019.
  *
- * Esta classe não executa o PES 2019.
- * A biblioteca JNI será desenvolvida nas próximas etapas.
+ * Esta camada permite testar a biblioteca ARM64.
+ * Ainda não executa o PES 2019.
  */
 object NativeRuntime {
 
@@ -30,10 +30,14 @@ object NativeRuntime {
     private var errorMessage = ""
 
     /**
-     * Tenta carregar a biblioteca nativa.
-     *
-     * Enquanto libpesnative.so não existir,
-     * o estado permanecerá NOT_LOADED.
+     * Métodos JNI implementados em native-lib.cpp.
+     */
+    private external fun nativeGetInfo(): String
+
+    private external fun nativeTestMemory(): Boolean
+
+    /**
+     * Carrega a biblioteca e verifica a comunicação JNI.
      */
     @Synchronized
     fun initialize(): RuntimeInfo {
@@ -44,18 +48,25 @@ object NativeRuntime {
         return try {
             System.loadLibrary(LIBRARY_NAME)
 
+            // Verifica se a comunicação JNI funciona.
+            nativeGetInfo()
+
             state = RuntimeState.LOADED
             errorMessage = ""
 
             getInfo()
+
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
-            errorMessage = e.message ?: "Biblioteca nativa não encontrada."
+            errorMessage =
+                e.message ?: "Erro ao carregar a biblioteca nativa."
 
             getInfo()
+
         } catch (e: SecurityException) {
             state = RuntimeState.ERROR
-            errorMessage = e.message ?: "Permissão negada."
+            errorMessage =
+                e.message ?: "Permissão negada."
 
             getInfo()
         }
@@ -74,7 +85,7 @@ object NativeRuntime {
                     "Biblioteca ainda não inicializada."
 
                 RuntimeState.LOADED ->
-                    "Biblioteca nativa carregada."
+                    "Biblioteca nativa carregada e JNI funcionando."
 
                 RuntimeState.ERROR ->
                     errorMessage
@@ -82,12 +93,42 @@ object NativeRuntime {
         )
     }
 
+    /**
+     * Retorna informações da biblioteca C++.
+     */
+    fun getNativeInfo(): String {
+        if (!isLoaded()) {
+            return "Biblioteca nativa não carregada."
+        }
+
+        return try {
+            nativeGetInfo()
+        } catch (e: UnsatisfiedLinkError) {
+            "Erro na comunicação JNI: ${e.message}"
+        }
+    }
+
+    /**
+     * Testa malloc, calloc, realloc e free.
+     */
+    fun testMemory(): Boolean {
+        if (!isLoaded()) {
+            return false
+        }
+
+        return try {
+            nativeTestMemory()
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
     fun isLoaded(): Boolean =
         state == RuntimeState.LOADED
 
     /**
-     * Reinicia apenas o estado lógico.
-     * Não descarrega bibliotecas já carregadas pela JVM.
+     * Reinicia somente o estado lógico.
+     * Não descarrega bibliotecas da JVM.
      */
     @Synchronized
     fun resetStatus() {
