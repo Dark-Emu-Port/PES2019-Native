@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Locale
 
 class MainActivity : Activity() {
 
@@ -211,6 +212,10 @@ class MainActivity : Activity() {
         }
     }
 
+    // ==========================================
+    // TELA PRINCIPAL
+    // ==========================================
+
     private fun showHome() {
         newPage()
         heading("PES 2019 Native")
@@ -222,6 +227,10 @@ class MainActivity : Activity() {
 
         button("Diagnóstico do Runtime Nativo") {
             showNativeRuntime()
+        }
+
+        button("Gerenciador de Memória Nativa") {
+            showNativeMemoryManager()
         }
 
         button("Analisar pasta do jogo") {
@@ -304,7 +313,8 @@ class MainActivity : Activity() {
                         appendLine("TESTE DE MEMÓRIA")
                         appendLine("------------------------------")
 
-                        val memoryTest = NativeRuntime.testMemory()
+                        val memoryTest =
+                            NativeRuntime.testMemory()
 
                         appendLine(
                             if (memoryTest) {
@@ -377,6 +387,147 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // GERENCIADOR DE MEMÓRIA NATIVA
+    // ==========================================
+
+    private fun showNativeMemoryManager() {
+
+        if (analyzing) return
+
+        val runtime = NativeRuntime.initialize()
+
+        if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+            message(
+                "Runtime indisponível",
+                runtime.message
+            )
+            return
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+
+        val information = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(8), 0, dp(16))
+        }
+
+        val status = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(8), 0, dp(12))
+        }
+
+        fun refreshInformation() {
+            val info = NativeMemoryManager.getInfo()
+
+            information.text = buildString {
+                appendLine("MEMÓRIA NATIVA")
+                appendLine("--------------------------")
+
+                appendLine(
+                    "Memória utilizada: %.2f MB".format(
+                        Locale.US,
+                        info.allocatedMegabytes
+                    )
+                )
+
+                appendLine(
+                    "Bytes alocados: ${info.allocatedBytes}"
+                )
+
+                appendLine(
+                    "Blocos ativos: ${info.allocationCount}"
+                )
+
+                appendLine()
+                appendLine("Limite total: 128 MB")
+                appendLine("Limite por bloco: 64 MB")
+            }
+        }
+
+        fun addActionButton(
+            label: String,
+            action: () -> Unit
+        ) {
+            val actionButton = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 14f
+                setTextColor(Color.WHITE)
+
+                backgroundTintList = ColorStateList.valueOf(
+                    Color.rgb(35, 83, 150)
+                )
+
+                setOnClickListener {
+                    action()
+                    refreshInformation()
+                }
+            }
+
+            container.addView(
+                actionButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(48)
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        container.addView(information)
+        container.addView(status)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Gerenciador de Memória")
+            .setView(container)
+            .setNegativeButton("Fechar", null)
+            .create()
+
+        addActionButton("Alocar 1 MB") {
+            val address = NativeMemoryManager.allocate(
+                1024L * 1024L
+            )
+
+            status.text = if (address != 0L) {
+                "Alocação de 1 MB realizada com sucesso."
+            } else {
+                "Não foi possível alocar memória."
+            }
+        }
+
+        addActionButton("Liberar último bloco") {
+            val released = NativeMemoryManager.freeLast()
+
+            status.text = if (released) {
+                "Último bloco liberado com sucesso."
+            } else {
+                "Não existem blocos para liberar."
+            }
+        }
+
+        addActionButton("Liberar todos os blocos") {
+            val released = NativeMemoryManager.releaseAll()
+
+            status.text = "$released bloco(s) liberado(s)."
+        }
+
+        addActionButton("Atualizar informações") {
+            status.text = "Informações atualizadas."
+        }
+
+        refreshInformation()
+
+        dialog.show()
+    }
+
+    // ==========================================
     // RELATÓRIO COMPLETO: PASTA + DLLs
     // ==========================================
 
@@ -415,14 +566,17 @@ class MainActivity : Activity() {
                     } else {
                         appendLine("Acesso à pasta: OK")
                         appendLine("Itens: ${folder.entries.size}")
+
                         appendLine(
                             "Pastas: " +
                             folder.entries.count { it.isDirectory }
                         )
+
                         appendLine(
                             "Arquivos: " +
                             folder.entries.count { !it.isDirectory }
                         )
+
                         appendLine(
                             "Executáveis: ${folder.executables.size}"
                         )
@@ -469,13 +623,14 @@ class MainActivity : Activity() {
                             "Falha ao analisar PES2019.exe:\n" +
                             analysis.report
                         } else {
-                            val inspection = GameLibraryInspector.inspect(
-                                context = appContext,
-                                treeUri = uri,
-                                importedNames = analysis.imports.map {
-                                    it.name
-                                }
-                            )
+                            val inspection =
+                                GameLibraryInspector.inspect(
+                                    context = appContext,
+                                    treeUri = uri,
+                                    importedNames = analysis.imports.map {
+                                        it.name
+                                    }
+                                )
 
                             inspection.report
                         }
@@ -495,6 +650,7 @@ class MainActivity : Activity() {
                     appendLine("==========================")
                     appendLine("FIM DO RELATÓRIO")
                 }
+
             } catch (e: Exception) {
                 "ERRO NA ANÁLISE COMPLETA\n" +
                 (e.message ?: "Erro desconhecido.")
@@ -511,6 +667,10 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
+    // ==========================================
+    // SELEÇÃO E ANÁLISE PE
+    // ==========================================
 
     private fun showExecutableSelection() {
         if (analyzing) return
@@ -532,33 +692,6 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
-    }
-
-    private fun startLoading(
-        title: String,
-        description: String
-    ) {
-        analyzing = true
-
-        loadingDialog = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(description)
-            .setCancelable(false)
-            .create()
-
-        loadingDialog?.show()
-    }
-
-    private fun finishLoading(): Boolean {
-        analyzing = false
-
-        if (destroyed || isFinishing || isDestroyed) {
-            return false
-        }
-
-        loadingDialog?.dismiss()
-        loadingDialog = null
-        return true
     }
 
     private fun analyzeExecutable(fileName: String) {
@@ -598,20 +731,22 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
 
-                val title = if (result.success) {
-                    "Análise PE concluída"
-                } else {
-                    "Erro na análise PE"
-                }
-
                 showReport(
-                    title = title,
+                    title = if (result.success) {
+                        "Análise PE concluída"
+                    } else {
+                        "Erro na análise PE"
+                    },
                     report = result.report,
                     allowFolderChange = false
                 )
             }
         }.start()
     }
+
+    // ==========================================
+    // MAPA DE DEPENDÊNCIAS
+    // ==========================================
 
     private fun showDependencyMap() {
         if (analyzing) return
@@ -644,6 +779,7 @@ class MainActivity : Activity() {
                     val report = buildString {
                         appendLine("Arquivo: PES2019.exe")
                         appendLine()
+
                         append(
                             DependencyClassifier.buildReport(
                                 analysis.imports
@@ -655,6 +791,7 @@ class MainActivity : Activity() {
                 } else {
                     false to analysis.report
                 }
+
             } catch (e: Exception) {
                 false to (
                     "Erro ao gerar mapa de dependências:\n" +
@@ -677,6 +814,10 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
+    // ==========================================
+    // ANÁLISE DE BIBLIOTECAS DLL
+    // ==========================================
 
     private fun showLibraryReport() {
         if (analyzing) return
@@ -723,6 +864,7 @@ class MainActivity : Activity() {
                         importedNames = importedNames
                     )
                 }
+
             } catch (e: Exception) {
                 GameLibraryInspector.InspectionResult(
                     success = false,
@@ -746,6 +888,10 @@ class MainActivity : Activity() {
             }
         }.start()
     }
+
+    // ==========================================
+    // COMPARAÇÃO DE EXECUTÁVEIS
+    // ==========================================
 
     private fun compareExecutables() {
         if (analyzing) return
@@ -783,22 +929,56 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
 
-                val title = if (
-                    report.startsWith("ERRO NA COMPARAÇÃO")
-                ) {
-                    "Erro na comparação"
-                } else {
-                    "Comparação dos executáveis"
-                }
-
                 showReport(
-                    title = title,
+                    title = if (
+                        report.startsWith("ERRO NA COMPARAÇÃO")
+                    ) {
+                        "Erro na comparação"
+                    } else {
+                        "Comparação dos executáveis"
+                    },
                     report = report,
                     allowFolderChange = false
                 )
             }
         }.start()
     }
+
+    // ==========================================
+    // CARREGAMENTO
+    // ==========================================
+
+    private fun startLoading(
+        title: String,
+        description: String
+    ) {
+        analyzing = true
+
+        loadingDialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(description)
+            .setCancelable(false)
+            .create()
+
+        loadingDialog?.show()
+    }
+
+    private fun finishLoading(): Boolean {
+        analyzing = false
+
+        if (destroyed || isFinishing || isDestroyed) {
+            return false
+        }
+
+        loadingDialog?.dismiss()
+        loadingDialog = null
+
+        return true
+    }
+
+    // ==========================================
+    // RELATÓRIOS
+    // ==========================================
 
     private fun showReport(
         title: String,
@@ -853,6 +1033,10 @@ class MainActivity : Activity() {
         ).show()
     }
 
+    // ==========================================
+    // VERIFICAÇÃO DO JOGO
+    // ==========================================
+
     private fun checkGame() {
         if (analyzing) return
 
@@ -899,6 +1083,10 @@ class MainActivity : Activity() {
         }
     }
 
+    // ==========================================
+    // CONFIGURAÇÕES
+    // ==========================================
+
     private fun choice(
         title: String,
         key: String,
@@ -910,7 +1098,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setSingleChoiceItems(
-                options, current
+                options,
+                current
             ) { dialog, index ->
                 prefs.edit()
                     .putInt(key, index)
@@ -980,6 +1169,10 @@ class MainActivity : Activity() {
             showHome()
         }
     }
+
+    // ==========================================
+    // MENSAGENS
+    // ==========================================
 
     private fun message(
         title: String,
