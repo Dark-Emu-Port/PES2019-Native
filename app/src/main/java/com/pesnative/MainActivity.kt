@@ -1,4 +1,3 @@
-
 package com.pesnative
 
 import android.app.Activity
@@ -221,6 +220,10 @@ class MainActivity : Activity() {
             checkGame()
         }
 
+        button("Diagnóstico do Runtime Nativo") {
+            showNativeRuntime()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -258,7 +261,125 @@ class MainActivity : Activity() {
         }
     }
 
-    // RELATÓRIO COMPLETO: PASTA + ANÁLISE DE DLLs
+    // ==========================================
+    // DIAGNÓSTICO DO RUNTIME NATIVO
+    // ==========================================
+
+    private fun showNativeRuntime() {
+        if (analyzing) return
+
+        startLoading(
+            "Diagnóstico do Runtime Nativo",
+            "Carregando libpesnative.so.\n\n" +
+            "Verificando comunicação JNI e memória ARM64."
+        )
+
+        Thread {
+            val report = try {
+                val runtime = NativeRuntime.initialize()
+
+                buildString {
+                    appendLine("PES 2019 NATIVE")
+                    appendLine("DIAGNÓSTICO DO RUNTIME")
+                    appendLine("==============================")
+                    appendLine()
+
+                    appendLine("ESTADO DA BIBLIOTECA")
+                    appendLine("------------------------------")
+                    appendLine("Estado: ${runtime.state}")
+                    appendLine("Biblioteca: ${runtime.libraryName}")
+                    appendLine("Arquitetura do sistema: ${runtime.architecture}")
+                    appendLine("Mensagem: ${runtime.message}")
+                    appendLine()
+
+                    if (
+                        runtime.state ==
+                        NativeRuntime.RuntimeState.LOADED
+                    ) {
+                        appendLine("INFORMAÇÕES NATIVAS")
+                        appendLine("------------------------------")
+                        appendLine(NativeRuntime.getNativeInfo())
+                        appendLine()
+
+                        appendLine("TESTE DE MEMÓRIA")
+                        appendLine("------------------------------")
+
+                        val memoryTest = NativeRuntime.testMemory()
+
+                        appendLine(
+                            if (memoryTest) {
+                                "malloc: OK"
+                            } else {
+                                "malloc: FALHOU OU TESTE INCOMPLETO"
+                            }
+                        )
+
+                        appendLine(
+                            if (memoryTest) {
+                                "calloc: OK"
+                            } else {
+                                "calloc: FALHOU OU TESTE INCOMPLETO"
+                            }
+                        )
+
+                        appendLine(
+                            if (memoryTest) {
+                                "realloc: OK"
+                            } else {
+                                "realloc: FALHOU OU TESTE INCOMPLETO"
+                            }
+                        )
+
+                        appendLine(
+                            if (memoryTest) {
+                                "free: OK"
+                            } else {
+                                "free: FALHOU OU TESTE INCOMPLETO"
+                            }
+                        )
+
+                        appendLine()
+
+                        appendLine(
+                            "Resultado: " +
+                            if (memoryTest) {
+                                "APROVADO"
+                            } else {
+                                "REPROVADO"
+                            }
+                        )
+                    } else {
+                        appendLine("RUNTIME NATIVO NÃO CARREGADO")
+                        appendLine("------------------------------")
+                        appendLine(runtime.message)
+                    }
+
+                    appendLine()
+                    appendLine("==============================")
+                    appendLine("FIM DO DIAGNÓSTICO")
+                }
+
+            } catch (e: Exception) {
+                "ERRO NO DIAGNÓSTICO\n\n" +
+                (e.message ?: "Erro desconhecido.")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = "Diagnóstico do Runtime",
+                    report = report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // RELATÓRIO COMPLETO: PASTA + DLLs
+    // ==========================================
+
     private fun showFolderReport() {
         if (analyzing) return
 
