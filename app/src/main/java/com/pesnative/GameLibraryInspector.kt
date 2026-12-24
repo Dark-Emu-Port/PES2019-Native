@@ -64,7 +64,8 @@ object GameLibraryInspector {
         val detail: String,
         val forwarded: Boolean = false,
         val reason: String = "",
-        val targetDll: String = ""
+        val targetDll: String = "",
+        val targetSymbol: String = ""
     )
 
     private data class Stats(
@@ -162,6 +163,156 @@ object GameLibraryInspector {
         )
 
         return if (n in windows) "Windows" else "Desconhecida"
+    }
+
+    /*
+     * ETAPA 9
+     *
+     * Classifica funções encaminhadas para ucrtbase.dll.
+     * Essa classificação é diagnóstica: não implementa
+     * nem garante compatibilidade com a API do Windows.
+     */
+    private fun classifyRuntimeFunction(symbol: String): String {
+        val name = normalize(symbol)
+
+        return when {
+            name in setOf(
+                "malloc",
+                "calloc",
+                "realloc",
+                "free",
+                "_callnewh",
+                "_aligned_malloc",
+                "_aligned_free"
+            ) -> "MEMORIA"
+
+            name.startsWith("__stdio") ||
+            name in setOf(
+                "fopen",
+                "fopen_s",
+                "_wfopen",
+                "_wfopen_s",
+                "fread",
+                "fwrite",
+                "fclose",
+                "fflush",
+                "fseek",
+                "ftell",
+                "fgets",
+                "fputs",
+                "printf",
+                "fprintf",
+                "sprintf",
+                "snprintf",
+                "vfprintf",
+                "vsprintf"
+            ) -> "ARQUIVOS E ENTRADA/SAIDA"
+
+            name in setOf(
+                "sqrt", "sqrtf",
+                "pow", "powf",
+                "sin", "sinf",
+                "cos", "cosf",
+                "tan", "tanf",
+                "acos", "acosf",
+                "atan", "atanf",
+                "atan2", "atan2f",
+                "log", "logf",
+                "log10", "log10f",
+                "exp", "expf",
+                "fabs", "fabsf",
+                "fmod", "fmodf",
+                "floor", "floorf",
+                "ceil", "ceilf",
+                "frexp", "ldexp",
+                "modf", "copysign"
+            ) -> "MATEMATICA"
+
+            name in setOf(
+                "strcmp", "strncmp",
+                "strcpy", "strncpy",
+                "strcat", "strncat",
+                "strlen", "strchr",
+                "strrchr", "strstr",
+                "strtok",
+                "memcpy", "memmove",
+                "memset", "memcmp",
+                "strcmp_s", "strcpy_s",
+                "strcat_s", "memcpy_s",
+                "wcslen", "wcscmp",
+                "wcsncmp", "wcscpy",
+                "wcsncat", "wcsncat_s",
+                "tolower", "toupper",
+                "isdigit"
+            ) || name.startsWith("str") ||
+                name.startsWith("wcs") ||
+                name.startsWith("mem") -> "STRINGS E MEMORIA DE TEXTO"
+
+            name in setOf(
+                "strtof",
+                "strtod",
+                "strtol",
+                "strtoul",
+                "atof",
+                "atoi",
+                "atol",
+                "btowc",
+                "wcstombs_s",
+                "mbstowcs_s",
+                "mbtowc",
+                "wctomb"
+            ) -> "CONVERSAO"
+
+            name in setOf(
+                "_beginthread",
+                "_beginthreadex",
+                "_endthread",
+                "_endthreadex"
+            ) -> "THREADS"
+
+            name in setOf(
+                "_wgetcwd",
+                "_getcwd",
+                "getenv",
+                "getenv_s",
+                "_dupenv_s",
+                "_environ",
+                "_wenviron"
+            ) -> "AMBIENTE"
+
+            name in setOf(
+                "rand",
+                "rand_s",
+                "srand",
+                "qsort",
+                "bsearch",
+                "abs",
+                "labs",
+                "div",
+                "ldiv"
+            ) -> "UTILITARIOS"
+
+            name in setOf(
+                "_execute_onexit_table",
+                "_register_onexit_function",
+                "_initialize_onexit_table",
+                "_initterm",
+                "_initterm_e",
+                "_crt_atexit",
+                "_cexit",
+                "_c_exit",
+                "abort",
+                "terminate",
+                "_errno",
+                "_invalid_parameter_noinfo",
+                "_invalid_parameter_noinfo_noreturn",
+                "_seh_filter_dll",
+                "_initialize_narrow_environment",
+                "_configure_narrow_argv"
+            ) -> "INICIALIZACAO E CONTROLE"
+
+            else -> "OUTRAS FUNCOES"
+        }
     }
 
     private fun readPe(
@@ -566,7 +717,8 @@ object GameLibraryInspector {
             }).joinToString(" -> "),
             forwarded = forwarded,
             reason = reason,
-            targetDll = currentDll
+            targetDll = currentDll,
+            targetSymbol = currentSymbol.display()
         )
 
         repeat(32) {
@@ -805,6 +957,12 @@ object GameLibraryInspector {
             val pendingByReason = sortedMapOf<String, Int>()
             val pendingByDll = sortedMapOf<String, Int>()
 
+            // ETAPA 9: funções do ucrtbase agrupadas por categoria.
+            // O valor representa ocorrências, não necessariamente
+            // a quantidade de nomes únicos.
+            val runtimeFunctionsByCategory =
+                sortedMapOf<String, MutableMap<String, Int>>()
+
             fun countResolution(result: Resolution) {
                 when (result.status) {
                     "OK" -> stats.matched++
@@ -823,6 +981,25 @@ object GameLibraryInspector {
                         if (result.targetDll.isNotEmpty()) {
                             pendingByDll[result.targetDll] =
                                 (pendingByDll[result.targetDll] ?: 0) + 1
+                        }
+
+                        if (
+                            result.targetDll == "ucrtbase.dll" &&
+                            result.targetSymbol.isNotEmpty()
+                        ) {
+                            val category = classifyRuntimeFunction(
+                                result.targetSymbol
+                            )
+
+                            val functions =
+                                runtimeFunctionsByCategory.getOrPut(
+                                    category
+                                ) {
+                                    sortedMapOf()
+                                }
+
+                            functions[result.targetSymbol] =
+                                (functions[result.targetSymbol] ?: 0) + 1
                         }
                     }
                 }
@@ -1015,7 +1192,7 @@ object GameLibraryInspector {
             }
 
             val report = buildString {
-                appendLine("RELATÓRIO PES 2019 — ETAPA 8")
+                appendLine("RELATÓRIO PES 2019 — ETAPA 9")
                 appendLine("================================")
                 appendLine()
 
@@ -1074,7 +1251,7 @@ object GameLibraryInspector {
                 append(dependencyReport)
 
                 appendLine()
-                appendLine("RESUMO — ETAPA 8")
+                appendLine("RESUMO — ETAPA 9")
                 appendLine("================================")
 
                 appendLine("Relações com DLL local: ${stats.local}")
@@ -1117,6 +1294,52 @@ object GameLibraryInspector {
                     }
                 }
 
+                // ETAPA 9: relatório das funções do UCRT.
+                appendLine()
+                appendLine("FUNÇÕES DO UCRTBASE POR CATEGORIA")
+                appendLine("================================")
+
+                if (runtimeFunctionsByCategory.isEmpty()) {
+                    appendLine("Nenhuma função pendente identificada.")
+                } else {
+                    for ((category, functions) in runtimeFunctionsByCategory) {
+                        val total = functions.values.sum()
+
+                        appendLine()
+                        appendLine("$category — $total ocorrências")
+                        appendLine("--------------------------")
+
+                        for ((function, count) in functions) {
+                            appendLine("  $function: $count")
+                        }
+                    }
+                }
+
+                val totalRuntimeOccurrences =
+                    runtimeFunctionsByCategory.values
+                        .sumOf { functions ->
+                            functions.values.sum()
+                        }
+
+                val uniqueRuntimeFunctions =
+                    runtimeFunctionsByCategory.values
+                        .sumOf { functions ->
+                            functions.size
+                        }
+
+                appendLine()
+                appendLine("RESUMO DAS FUNÇÕES UCRTBASE")
+                appendLine("--------------------------")
+                appendLine(
+                    "Ocorrências pendentes: $totalRuntimeOccurrences"
+                )
+                appendLine(
+                    "Funções diferentes identificadas: $uniqueRuntimeFunctions"
+                )
+                appendLine(
+                    "Categorias identificadas: ${runtimeFunctionsByCategory.size}"
+                )
+
                 appendLine()
                 appendLine("OBSERVAÇÕES")
                 appendLine("--------------------------")
@@ -1126,6 +1349,8 @@ object GameLibraryInspector {
                 appendLine("Encaminhamentos são verificados na raiz.")
                 appendLine("Importações dinâmicas e atrasadas não analisadas.")
                 appendLine("Símbolos presentes não garantem compatibilidade.")
+                appendLine("Categorias UCRT são classificações diagnósticas.")
+                appendLine("Nenhuma função UCRT foi implementada nesta etapa.")
                 appendLine("Nenhum arquivo original foi modificado.")
                 appendLine("Nenhum executável ou DLL foi executado.")
                 appendLine("FIM DO RELATÓRIO")
