@@ -1,4 +1,3 @@
-
 package com.pesnative
 
 import android.content.Context
@@ -25,8 +24,7 @@ object GameLibraryInspector {
         val name: String? = null,
         val ordinal: Long? = null
     ) {
-        fun display(): String =
-            name ?: "#$ordinal"
+        fun display(): String = name ?: "#$ordinal"
     }
 
     private data class Dependency(
@@ -122,9 +120,7 @@ object GameLibraryInspector {
         if (
             n.startsWith("api-ms-win-") ||
             n.startsWith("ext-ms-win-")
-        ) {
-            return "Windows"
-        }
+        ) return "Windows"
 
         if (
             n.startsWith("vcruntime") ||
@@ -133,17 +129,15 @@ object GameLibraryInspector {
             n.startsWith("vcomp") ||
             n == "ucrtbase.dll" ||
             n == "msvcrt.dll"
-        ) {
-            return "Runtime"
-        }
+        ) return "Runtime"
 
         val windows = setOf(
             "kernel32.dll", "kernelbase.dll",
             "ntdll.dll", "user32.dll",
             "gdi32.dll", "advapi32.dll",
             "shell32.dll", "shlwapi.dll",
-            "ole32.dll", "oleaut32.dll",
             "comdlg32.dll", "comctl32.dll",
+            "ole32.dll", "oleaut32.dll",
             "ws2_32.dll", "winmm.dll",
             "version.dll", "imm32.dll",
             "setupapi.dll", "crypt32.dll",
@@ -166,152 +160,246 @@ object GameLibraryInspector {
     }
 
     /*
-     * ETAPA 9
+     * ETAPA 10
      *
-     * Classifica funções encaminhadas para ucrtbase.dll.
-     * Essa classificação é diagnóstica: não implementa
-     * nem garante compatibilidade com a API do Windows.
+     * Classificação diagnóstica das funções encaminhadas
+     * para ucrtbase.dll.
+     *
+     * Não implementa as funções nem garante compatibilidade.
      */
     private fun classifyRuntimeFunction(symbol: String): String {
-        val name = normalize(symbol)
+        val n = normalize(symbol)
+
+        val conversion = setOf(
+            "atof", "atoi", "atol", "atoll",
+            "strtof", "strtod", "strtold",
+            "strtol", "strtoll", "strtoul", "strtoull",
+            "_strtoi64", "_strtoui64",
+            "_wtoi", "_wtol", "_wtoi64",
+            "wcstof", "wcstod", "wcstold",
+            "wcstol", "wcstoll", "wcstoul", "wcstoull",
+            "mbstowcs", "mbstowcs_s",
+            "wcstombs", "wcstombs_s",
+            "mbtowc", "wctomb", "btowc", "wctob",
+            "_ui64tow_s", "_i64tow_s"
+        )
+
+        val memory = setOf(
+            "malloc", "calloc", "realloc", "free",
+            "_callnewh", "_aligned_malloc",
+            "_aligned_free", "_aligned_realloc",
+            "_aligned_offset_malloc",
+            "_aligned_offset_realloc",
+            "_recalloc", "_expand",
+            "_msize", "_strdup", "_wcsdup",
+            "_dupenv_s"
+        )
+
+        val math = setOf(
+            "sqrt", "sqrtf", "sqrtl",
+            "pow", "powf", "powl",
+            "sin", "sinf", "sinl",
+            "cos", "cosf", "cosl",
+            "tan", "tanf", "tanl",
+            "asin", "asinf", "acos", "acosf",
+            "atan", "atanf", "atan2", "atan2f",
+            "log", "logf", "log10", "log10f",
+            "exp", "expf", "exp2", "exp2f",
+            "fabs", "fabsf", "fabsl",
+            "fmod", "fmodf", "remainder",
+            "floor", "floorf", "ceil", "ceilf",
+            "trunc", "round", "roundf",
+            "frexp", "ldexp", "modf",
+            "copysign", "hypot", "cbrt", "cbrtf",
+            "isnan", "_isnan", "_finite"
+        )
+
+        val fileIo = setOf(
+            "fopen", "fopen_s",
+            "_wfopen", "_wfopen_s",
+            "_fsopen", "_wfsopen",
+            "fclose", "fflush",
+            "fread", "fwrite",
+            "fseek", "_fseeki64",
+            "ftell", "_ftelli64",
+            "fgetpos", "fsetpos",
+            "fgetc", "getc", "getchar",
+            "fputc", "putc", "putchar",
+            "fgets", "fputs",
+            "fgetwc", "fputwc",
+            "ungetc", "ungetwc",
+            "feof", "ferror",
+            "setvbuf", "setbuf",
+            "_lock_file", "_unlock_file",
+            "_get_stream_buffer_pointers",
+            "__acrt_iob_func",
+            "__stdio_common_vfprintf",
+            "__stdio_common_vfscanf",
+            "__stdio_common_vfwprintf",
+            "__stdio_common_vsprintf",
+            "__stdio_common_vsprintf_s",
+            "__stdio_common_vsnprintf_s",
+            "__stdio_common_vswprintf",
+            "__stdio_common_vswprintf_s",
+            "__stdio_common_vsscanf"
+        )
+
+        val locale = setOf(
+            "setlocale", "localeconv",
+            "_create_locale", "_free_locale",
+            "_get_current_locale",
+            "_lock_locales", "_unlock_locales",
+            "isalpha", "isalnum", "isdigit",
+            "iscntrl", "islower", "isupper",
+            "isspace", "isxdigit",
+            "iswalnum", "iswalpha", "iswdigit",
+            "iswspace", "iswxdigit",
+            "tolower", "toupper",
+            "towlower", "towupper",
+            "__lc_codepage_func",
+            "__lc_collate_cp_func",
+            "__lc_locale_name_func",
+            "___lc_codepage_func",
+            "___lc_collate_cp_func",
+            "___lc_locale_name_func",
+            "___mb_cur_max_func",
+            "__pctype_func"
+        )
+
+        val threads = setOf(
+            "_beginthread", "_beginthreadex",
+            "_endthread", "_endthreadex",
+            "_getptd", "_getptd_noexit"
+        )
+
+        val environment = setOf(
+            "_wgetcwd", "_getcwd",
+            "_wchdir", "_chdir",
+            "getenv", "getenv_s",
+            "_dupenv_s", "_environ",
+            "_wenviron", "__p___argc",
+            "__p___argv"
+        )
+
+        val startup = setOf(
+            "_execute_onexit_table",
+            "_register_onexit_function",
+            "_initialize_onexit_table",
+            "_initterm", "_initterm_e",
+            "_crt_atexit", "_cexit", "_c_exit",
+            "abort", "terminate", "exit",
+            "_exit", "_Exit",
+            "_errno", "_get_errno",
+            "_set_errno",
+            "_invalid_parameter_noinfo",
+            "_invalid_parameter_noinfo_noreturn",
+            "_seh_filter_dll",
+            "_initialize_narrow_environment",
+            "_initialize_wide_environment",
+            "_configure_narrow_argv",
+            "_configure_wide_argv",
+            "_set_new_handler"
+        )
+
+        val timeDate = setOf(
+            "time", "_time64",
+            "clock", "difftime",
+            "mktime", "_mktime64",
+            "gmtime", "localtime",
+            "gmtime_s", "localtime_s",
+            "_gmtime64_s", "_localtime64_s",
+            "asctime", "ctime",
+            "strftime", "_strftime",
+            "_wcsftime", "_wcsftime_l",
+            "_getdays", "_getmonths",
+            "_gettnames", "_w_getdays",
+            "_w_getmonths", "_w_gettnames"
+        )
+
+        val utilities = setOf(
+            "rand", "rand_s", "srand",
+            "qsort", "bsearch",
+            "abs", "labs", "llabs",
+            "div", "ldiv", "lldiv",
+            "imaxabs", "imaxdiv"
+        )
+
+        val strings = setOf(
+            "strcmp", "strncmp",
+            "strcpy", "strncpy",
+            "strcat", "strncat",
+            "strlen", "strnlen",
+            "strchr", "strrchr",
+            "strstr", "strtok", "strtok_s",
+            "strcspn", "strspn", "strpbrk",
+            "strerror", "strerror_s",
+            "stricmp", "_stricmp",
+            "_strnicmp",
+            "strcmp_s", "strcpy_s",
+            "strcat_s", "strncpy_s",
+            "strncat_s", "memcpy",
+            "memcpy_s", "memmove",
+            "memset", "memcmp",
+            "wcslen", "wcsnlen",
+            "wcscmp", "wcsncmp",
+            "wcscpy", "wcscpy_s",
+            "wcsncat", "wcsncat_s",
+            "wcscat", "wcscat_s",
+            "_wcsicmp", "_wcsnicmp",
+            "__strncnt"
+        )
 
         return when {
-            name in setOf(
-                "malloc",
-                "calloc",
-                "realloc",
-                "free",
-                "_callnewh",
-                "_aligned_malloc",
-                "_aligned_free"
-            ) -> "MEMORIA"
+            n in conversion ->
+                "CONVERSAO NUMERICA E CODIFICACAO"
 
-            name.startsWith("__stdio") ||
-            name in setOf(
-                "fopen",
-                "fopen_s",
-                "_wfopen",
-                "_wfopen_s",
-                "fread",
-                "fwrite",
-                "fclose",
-                "fflush",
-                "fseek",
-                "ftell",
-                "fgets",
-                "fputs",
-                "printf",
-                "fprintf",
-                "sprintf",
-                "snprintf",
-                "vfprintf",
-                "vsprintf"
-            ) -> "ARQUIVOS E ENTRADA/SAIDA"
+            n in memory ||
+                n.startsWith("_aligned_") ->
+                "MEMORIA E ALOCACAO"
 
-            name in setOf(
-                "sqrt", "sqrtf",
-                "pow", "powf",
-                "sin", "sinf",
-                "cos", "cosf",
-                "tan", "tanf",
-                "acos", "acosf",
-                "atan", "atanf",
-                "atan2", "atan2f",
-                "log", "logf",
-                "log10", "log10f",
-                "exp", "expf",
-                "fabs", "fabsf",
-                "fmod", "fmodf",
-                "floor", "floorf",
-                "ceil", "ceilf",
-                "frexp", "ldexp",
-                "modf", "copysign"
-            ) -> "MATEMATICA"
+            n in math ->
+                "MATEMATICA"
 
-            name in setOf(
-                "strcmp", "strncmp",
-                "strcpy", "strncpy",
-                "strcat", "strncat",
-                "strlen", "strchr",
-                "strrchr", "strstr",
-                "strtok",
-                "memcpy", "memmove",
-                "memset", "memcmp",
-                "strcmp_s", "strcpy_s",
-                "strcat_s", "memcpy_s",
-                "wcslen", "wcscmp",
-                "wcsncmp", "wcscpy",
-                "wcsncat", "wcsncat_s",
-                "tolower", "toupper",
-                "isdigit"
-            ) || name.startsWith("str") ||
-                name.startsWith("wcs") ||
-                name.startsWith("mem") -> "STRINGS E MEMORIA DE TEXTO"
+            n in fileIo ||
+                n.startsWith("__stdio_common_") ->
+                "ARQUIVOS E ENTRADA/SAIDA"
 
-            name in setOf(
-                "strtof",
-                "strtod",
-                "strtol",
-                "strtoul",
-                "atof",
-                "atoi",
-                "atol",
-                "btowc",
-                "wcstombs_s",
-                "mbstowcs_s",
-                "mbtowc",
-                "wctomb"
-            ) -> "CONVERSAO"
+            n in locale ||
+                n.startsWith("__lc_") ||
+                n.startsWith("___lc_") ||
+                n.startsWith("__pctype") ->
+                "LOCALIZACAO E CARACTERES"
 
-            name in setOf(
-                "_beginthread",
-                "_beginthreadex",
-                "_endthread",
-                "_endthreadex"
-            ) -> "THREADS"
+            n in threads ||
+                n.startsWith("_beginthread") ||
+                n.startsWith("_endthread") ->
+                "THREADS"
 
-            name in setOf(
-                "_wgetcwd",
-                "_getcwd",
-                "getenv",
-                "getenv_s",
-                "_dupenv_s",
-                "_environ",
-                "_wenviron"
-            ) -> "AMBIENTE"
+            n in environment ->
+                "AMBIENTE E SISTEMA"
 
-            name in setOf(
-                "rand",
-                "rand_s",
-                "srand",
-                "qsort",
-                "bsearch",
-                "abs",
-                "labs",
-                "div",
-                "ldiv"
-            ) -> "UTILITARIOS"
+            n in startup ->
+                "INICIALIZACAO E ENCERRAMENTO"
 
-            name in setOf(
-                "_execute_onexit_table",
-                "_register_onexit_function",
-                "_initialize_onexit_table",
-                "_initterm",
-                "_initterm_e",
-                "_crt_atexit",
-                "_cexit",
-                "_c_exit",
-                "abort",
-                "terminate",
-                "_errno",
-                "_invalid_parameter_noinfo",
-                "_invalid_parameter_noinfo_noreturn",
-                "_seh_filter_dll",
-                "_initialize_narrow_environment",
-                "_configure_narrow_argv"
-            ) -> "INICIALIZACAO E CONTROLE"
+            n in timeDate ||
+                n.startsWith("_getdays") ||
+                n.startsWith("_getmonths") ||
+                n.startsWith("_gettnames") ||
+                n.startsWith("_w_get") ||
+                n.startsWith("_wcsftime") ->
+                "TEMPO E DATA"
 
-            else -> "OUTRAS FUNCOES"
+            n in utilities ->
+                "UTILITARIOS"
+
+            n in strings ||
+                n.startsWith("str") ||
+                n.startsWith("wcs") ||
+                n.startsWith("mem") ->
+                "STRINGS E MANIPULACAO DE TEXTO"
+
+            else ->
+                "OUTRAS FUNCOES"
         }
     }
 
@@ -339,6 +427,7 @@ object GameLibraryInspector {
                         if (n == 0) continue
 
                         total += n
+
                         require(total <= 536_870_912L) {
                             "DLL excede o limite de 512 MB"
                         }
@@ -359,10 +448,12 @@ object GameLibraryInspector {
                     ) {
                         "Posição inválida no arquivo"
                     }
+
                     file.seek(position)
                 }
 
                 seek(0, 64)
+
                 require(u16(file) == 0x5A4D) {
                     "Assinatura MZ inválida"
                 }
@@ -371,6 +462,7 @@ object GameLibraryInspector {
                 val peOffset = u32(file)
 
                 seek(peOffset, 24)
+
                 require(u32(file) == 0x00004550L) {
                     "Assinatura PE inválida"
                 }
@@ -419,6 +511,7 @@ object GameLibraryInspector {
                     }
 
                     seek(optional + relative, 8)
+
                     return u32(file) to u32(file)
                 }
 
@@ -440,7 +533,10 @@ object GameLibraryInspector {
                     )
                 }
 
-                fun rvaToOffset(rva: Long, size: Long): Long {
+                fun rvaToOffset(
+                    rva: Long,
+                    size: Long
+                ): Long {
                     require(rva >= 0 && size >= 0)
 
                     if (
@@ -459,7 +555,8 @@ object GameLibraryInspector {
                             delta <= section.rawSize &&
                             size <= section.rawSize - delta
                         ) {
-                            val offset = section.rawPointer + delta
+                            val offset =
+                                section.rawPointer + delta
 
                             require(offset <= length - size) {
                                 "Seção fora do arquivo"
@@ -480,7 +577,10 @@ object GameLibraryInspector {
                         seek(offset, 1)
 
                         val byte = file.readUnsignedByte()
-                        if (byte == 0) return result.toString()
+
+                        if (byte == 0) {
+                            return result.toString()
+                        }
 
                         result.append(byte.toChar())
                     }
@@ -490,13 +590,19 @@ object GameLibraryInspector {
 
                 val names = mutableSetOf<String>()
                 val ordinals = mutableSetOf<Long>()
-                val forwardedNames = mutableMapOf<String, String>()
-                val forwardedOrdinals = mutableMapOf<Long, String>()
+
+                val forwardedNames =
+                    mutableMapOf<String, String>()
+
+                val forwardedOrdinals =
+                    mutableMapOf<Long, String>()
 
                 val (exportRva, exportSize) = exportDirectory
 
                 if (exportRva != 0L && exportSize != 0L) {
-                    val exportOffset = rvaToOffset(exportRva, 40)
+                    val exportOffset =
+                        rvaToOffset(exportRva, 40)
+
                     seek(exportOffset + 16, 24)
 
                     val ordinalBase = u32(file)
@@ -515,11 +621,13 @@ object GameLibraryInspector {
 
                     if (functionCount > 0) {
                         val functionsOffset = rvaToOffset(
-                            functionsRva, functionCount * 4
+                            functionsRva,
+                            functionCount * 4
                         )
 
                         for (i in 0 until functionCount.toInt()) {
                             seek(functionsOffset + i * 4L, 4)
+
                             val functionRva = u32(file)
 
                             if (functionRva == 0L) continue
@@ -539,15 +647,18 @@ object GameLibraryInspector {
 
                     if (nameCount > 0) {
                         val namesOffset = rvaToOffset(
-                            namesRva, nameCount * 4
+                            namesRva,
+                            nameCount * 4
                         )
 
                         val indicesOffset = rvaToOffset(
-                            nameOrdinalsRva, nameCount * 2
+                            nameOrdinalsRva,
+                            nameCount * 2
                         )
 
                         for (i in 0 until nameCount.toInt()) {
                             seek(indicesOffset + i * 2L, 2)
+
                             val index = u16(file).toLong()
 
                             require(index < functionCount) {
@@ -555,9 +666,11 @@ object GameLibraryInspector {
                             }
 
                             val ordinal = ordinalBase + index
+
                             if (ordinal !in ordinals) continue
 
                             seek(namesOffset + i * 4L, 4)
+
                             val name = readString(u32(file))
                             names.add(name)
 
@@ -573,14 +686,16 @@ object GameLibraryInspector {
 
                 if (importRva != 0L && importSize != 0L) {
                     val limit = minOf(
-                        importSize / 20, 4096L
+                        importSize / 20,
+                        4096L
                     ).toInt()
 
                     var terminated = false
 
                     for (i in 0 until limit) {
                         val descriptor = rvaToOffset(
-                            importRva + i * 20L, 20
+                            importRva + i * 20L,
+                            20
                         )
 
                         seek(descriptor, 20)
@@ -608,11 +723,12 @@ object GameLibraryInspector {
 
                         val dllName = readString(nameRva)
 
-                        val thunkRva = if (originalThunk != 0L) {
-                            originalThunk
-                        } else {
-                            firstThunk
-                        }
+                        val thunkRva =
+                            if (originalThunk != 0L) {
+                                originalThunk
+                            } else {
+                                firstThunk
+                            }
 
                         val functions = mutableListOf<Symbol>()
 
@@ -622,27 +738,24 @@ object GameLibraryInspector {
 
                             for (j in 0 until 65536) {
                                 val offset = rvaToOffset(
-                                    thunkRva + j * step, step
+                                    thunkRva + j * step,
+                                    step
                                 )
 
                                 seek(offset, step)
 
-                                val value = if (is64) {
-                                    u64(file)
-                                } else {
-                                    u32(file)
-                                }
+                                val value =
+                                    if (is64) u64(file)
+                                    else u32(file)
 
                                 if (value == 0L) {
                                     thunkTerminated = true
                                     break
                                 }
 
-                                val byOrdinal = if (is64) {
-                                    value < 0
-                                } else {
-                                    (value and 0x80000000L) != 0L
-                                }
+                                val byOrdinal =
+                                    if (is64) value < 0
+                                    else (value and 0x80000000L) != 0L
 
                                 if (byOrdinal) {
                                     functions.add(
@@ -651,7 +764,9 @@ object GameLibraryInspector {
                                         )
                                     )
                                 } else {
-                                    require(value in 1..0xFFFFFFFFL) {
+                                    require(
+                                        value in 1..0xFFFFFFFFL
+                                    ) {
                                         "RVA de importação inválido"
                                     }
 
@@ -712,9 +827,11 @@ object GameLibraryInspector {
             suffix: String = ""
         ): Resolution = Resolution(
             status = status,
-            detail = (chain + listOf(suffix).filter {
-                it.isNotEmpty()
-            }).joinToString(" -> "),
+            detail = (
+                chain + listOf(suffix).filter {
+                    it.isNotEmpty()
+                }
+            ).joinToString(" -> "),
             forwarded = forwarded,
             reason = reason,
             targetDll = currentDll,
@@ -722,7 +839,8 @@ object GameLibraryInspector {
         )
 
         repeat(32) {
-            val key = "$currentDll!${currentSymbol.display()}"
+            val key =
+                "$currentDll!${currentSymbol.display()}"
 
             if (!visited.add(key)) {
                 return result(
@@ -734,7 +852,8 @@ object GameLibraryInspector {
 
             chain.add(key)
 
-            val candidates = localByName[currentDll].orEmpty()
+            val candidates =
+                localByName[currentDll].orEmpty()
 
             if (candidates.isEmpty()) {
                 val type = classify(currentDll)
@@ -823,21 +942,26 @@ object GameLibraryInspector {
                 }
             )
 
-            currentSymbol = if (targetSymbol.startsWith("#")) {
-                val ordinal = targetSymbol.drop(1).toLongOrNull()
+            currentSymbol =
+                if (targetSymbol.startsWith("#")) {
+                    val ordinal =
+                        targetSymbol.drop(1).toLongOrNull()
 
-                if (ordinal == null || ordinal !in 0..65535) {
-                    return result(
-                        "PENDENTE",
-                        "ORDINAL_INVALIDO",
-                        "Ordinal inválido: $target"
-                    )
+                    if (
+                        ordinal == null ||
+                        ordinal !in 0..65535
+                    ) {
+                        return result(
+                            "PENDENTE",
+                            "ORDINAL_INVALIDO",
+                            "Ordinal inválido: $target"
+                        )
+                    }
+
+                    Symbol(ordinal = ordinal)
+                } else {
+                    Symbol(name = targetSymbol)
                 }
-
-                Symbol(ordinal = ordinal)
-            } else {
-                Symbol(name = targetSymbol)
-            }
         }
 
         return result(
@@ -854,11 +978,14 @@ object GameLibraryInspector {
     ): InspectionResult {
         return try {
             val resolver = context.contentResolver
-            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+
+            val rootId =
+                DocumentsContract.getTreeDocumentId(treeUri)
 
             val childrenUri =
                 DocumentsContract.buildChildDocumentsUriUsingTree(
-                    treeUri, rootId
+                    treeUri,
+                    rootId
                 )
 
             val projection = arrayOf(
@@ -870,19 +997,29 @@ object GameLibraryInspector {
             val libraries = mutableListOf<LibraryInfo>()
 
             val cursor = resolver.query(
-                childrenUri, projection, null, null, null
+                childrenUri,
+                projection,
+                null,
+                null,
+                null
             ) ?: return InspectionResult(
                 false,
                 "Não foi possível listar a pasta."
             )
 
             cursor.use {
-                val idIndex = it.getColumnIndexOrThrow(projection[0])
-                val nameIndex = it.getColumnIndexOrThrow(projection[1])
-                val mimeIndex = it.getColumnIndexOrThrow(projection[2])
+                val idIndex =
+                    it.getColumnIndexOrThrow(projection[0])
+
+                val nameIndex =
+                    it.getColumnIndexOrThrow(projection[1])
+
+                val mimeIndex =
+                    it.getColumnIndexOrThrow(projection[2])
 
                 while (it.moveToNext()) {
-                    val name = it.getString(nameIndex) ?: continue
+                    val name =
+                        it.getString(nameIndex) ?: continue
 
                     if (
                         it.getString(mimeIndex) ==
@@ -898,7 +1035,11 @@ object GameLibraryInspector {
                         )
 
                     libraries.add(
-                        LibraryInfo(name, "A analisar", uri)
+                        LibraryInfo(
+                            name,
+                            "A analisar",
+                            uri
+                        )
                     )
                 }
             }
@@ -922,7 +1063,8 @@ object GameLibraryInspector {
 
                         ParsedLibrary(
                             library = lib,
-                            error = e.message ?: e.javaClass.simpleName
+                            error = e.message
+                                ?: e.javaClass.simpleName
                         )
                     }
                 }
@@ -954,12 +1096,13 @@ object GameLibraryInspector {
                 ?.groupBy { normalize(it.name) }
                 .orEmpty()
 
-            val pendingByReason = sortedMapOf<String, Int>()
-            val pendingByDll = sortedMapOf<String, Int>()
+            val pendingByReason =
+                sortedMapOf<String, Int>()
 
-            // ETAPA 9: funções do ucrtbase agrupadas por categoria.
-            // O valor representa ocorrências, não necessariamente
-            // a quantidade de nomes únicos.
+            val pendingByDll =
+                sortedMapOf<String, Int>()
+
+            // ETAPA 10: ocorrências de funções por categoria.
             val runtimeFunctionsByCategory =
                 sortedMapOf<String, MutableMap<String, Int>>()
 
@@ -987,16 +1130,16 @@ object GameLibraryInspector {
                             result.targetDll == "ucrtbase.dll" &&
                             result.targetSymbol.isNotEmpty()
                         ) {
-                            val category = classifyRuntimeFunction(
-                                result.targetSymbol
-                            )
+                            val category =
+                                classifyRuntimeFunction(
+                                    result.targetSymbol
+                                )
 
                             val functions =
-                                runtimeFunctionsByCategory.getOrPut(
-                                    category
-                                ) {
-                                    sortedMapOf()
-                                }
+                                runtimeFunctionsByCategory
+                                    .getOrPut(category) {
+                                        sortedMapOf()
+                                    }
 
                             functions[result.targetSymbol] =
                                 (functions[result.targetSymbol] ?: 0) + 1
@@ -1004,7 +1147,9 @@ object GameLibraryInspector {
                     }
                 }
 
-                if (result.forwarded) stats.forwarded++
+                if (result.forwarded) {
+                    stats.forwarded++
+                }
             }
 
             val directReport = buildString {
@@ -1046,7 +1191,9 @@ object GameLibraryInspector {
                                 else -> pending++
                             }
 
-                            if (result.forwarded) forwarded++
+                            if (result.forwarded) {
+                                forwarded++
+                            }
 
                             if (
                                 result.forwarded ||
@@ -1076,31 +1223,40 @@ object GameLibraryInspector {
                     val pe = entry.pe
 
                     if (pe == null) {
-                        appendLine("Erro de leitura: ${entry.error}")
+                        appendLine(
+                            "Erro de leitura: ${entry.error}"
+                        )
                         continue
                     }
 
                     appendLine("Arquitetura: ${pe.architecture}")
+
                     appendLine(
                         "Nomes exportados: ${pe.exports.names.size}"
                     )
+
                     appendLine(
                         "Ordinais exportados: ${pe.exports.ordinals.size}"
                     )
+
                     appendLine(
                         "Exportações encaminhadas: " +
                             pe.exports.forwardedOrdinals.size
                     )
+
                     appendLine("Dependências: ${pe.imports.size}")
 
                     for (dep in pe.imports) {
                         val depName = normalize(dep.name)
-                        val candidates = localByName[depName].orEmpty()
+                        val candidates =
+                            localByName[depName].orEmpty()
 
                         appendLine()
                         appendLine("  ${dep.name}")
+
                         appendLine(
-                            "    Símbolos importados: ${dep.functions.size}"
+                            "    Símbolos importados: " +
+                                dep.functions.size
                         )
 
                         if (!depName.endsWith(".dll")) {
@@ -1171,7 +1327,9 @@ object GameLibraryInspector {
                                 else -> pending++
                             }
 
-                            if (result.forwarded) forwarded++
+                            if (result.forwarded) {
+                                forwarded++
+                            }
 
                             if (
                                 result.forwarded ||
@@ -1191,18 +1349,49 @@ object GameLibraryInspector {
                 }
             }
 
+            val totalRuntimeOccurrences =
+                runtimeFunctionsByCategory.values.sumOf {
+                    functions -> functions.values.sum()
+                }
+
+            val uniqueRuntimeFunctions =
+                runtimeFunctionsByCategory.values.sumOf {
+                    functions -> functions.size
+                }
+
+            val uniqueOccurrences =
+                runtimeFunctionsByCategory.values
+                    .flatMap { it.entries }
+                    .groupBy { it.key }
+                    .mapValues { (_, entries) ->
+                        entries.sumOf { it.value }
+                    }
+
+            val topFunctions = uniqueOccurrences.entries
+                .sortedWith(
+                    compareByDescending<Map.Entry<String, Int>> {
+                        it.value
+                    }.thenBy { it.key }
+                )
+                .take(20)
+
             val report = buildString {
-                appendLine("RELATÓRIO PES 2019 — ETAPA 9")
+                appendLine("RELATÓRIO PES 2019 — ETAPA 10")
                 appendLine("================================")
                 appendLine()
 
                 appendLine("DLLs na raiz: ${libraries.size}")
+
                 appendLine(
                     "Importações distintas do EXE: ${exeImports.size}"
                 )
+
                 appendLine("Importadas presentes: ${found.size}")
                 appendLine("Importadas ausentes: ${absent.size}")
-                appendLine("DLLs com erro de leitura: ${stats.readErrors}")
+
+                appendLine(
+                    "DLLs com erro de leitura: ${stats.readErrors}"
+                )
 
                 appendLine()
                 appendLine("DLLs LOCAIS")
@@ -1210,10 +1399,13 @@ object GameLibraryInspector {
 
                 for (entry in parsed) {
                     val lib = entry.library
-                    val direct = normalize(lib.name) in exeImports
+                    val direct =
+                        normalize(lib.name) in exeImports
 
                     appendLine(lib.name)
-                    appendLine("  Arquitetura: ${lib.architecture}")
+                    appendLine(
+                        "  Arquitetura: ${lib.architecture}"
+                    )
 
                     appendLine(
                         if (direct) {
@@ -1251,7 +1443,7 @@ object GameLibraryInspector {
                 append(dependencyReport)
 
                 appendLine()
-                appendLine("RESUMO — ETAPA 9")
+                appendLine("RESUMO — ETAPA 10")
                 appendLine("================================")
 
                 appendLine("Relações com DLL local: ${stats.local}")
@@ -1294,7 +1486,6 @@ object GameLibraryInspector {
                     }
                 }
 
-                // ETAPA 9: relatório das funções do UCRT.
                 appendLine()
                 appendLine("FUNÇÕES DO UCRTBASE POR CATEGORIA")
                 appendLine("================================")
@@ -1302,55 +1493,108 @@ object GameLibraryInspector {
                 if (runtimeFunctionsByCategory.isEmpty()) {
                     appendLine("Nenhuma função pendente identificada.")
                 } else {
-                    for ((category, functions) in runtimeFunctionsByCategory) {
-                        val total = functions.values.sum()
+                    for (
+                        (category, functions)
+                        in runtimeFunctionsByCategory
+                    ) {
+                        val occurrences =
+                            functions.values.sum()
 
                         appendLine()
-                        appendLine("$category — $total ocorrências")
+                        appendLine(
+                            "$category — $occurrences ocorrências"
+                        )
+
+                        appendLine(
+                            "Funções únicas: ${functions.size}"
+                        )
+
                         appendLine("--------------------------")
 
                         for ((function, count) in functions) {
-                            appendLine("  $function: $count")
+                            appendLine(
+                                "  $function: $count ocorrência(s)"
+                            )
                         }
                     }
                 }
 
-                val totalRuntimeOccurrences =
-                    runtimeFunctionsByCategory.values
-                        .sumOf { functions ->
-                            functions.values.sum()
-                        }
+                appendLine()
+                appendLine("RANKING — FUNÇÕES MAIS FREQUENTES")
+                appendLine("--------------------------")
 
-                val uniqueRuntimeFunctions =
-                    runtimeFunctionsByCategory.values
-                        .sumOf { functions ->
-                            functions.size
-                        }
+                if (topFunctions.isEmpty()) {
+                    appendLine("Nenhuma função identificada.")
+                } else {
+                    topFunctions.forEachIndexed { index, entry ->
+                        appendLine(
+                            "${index + 1}. ${entry.key}: " +
+                                "${entry.value} ocorrência(s)"
+                        )
+                    }
+                }
 
                 appendLine()
                 appendLine("RESUMO DAS FUNÇÕES UCRTBASE")
                 appendLine("--------------------------")
+
                 appendLine(
                     "Ocorrências pendentes: $totalRuntimeOccurrences"
                 )
+
                 appendLine(
-                    "Funções diferentes identificadas: $uniqueRuntimeFunctions"
+                    "Funções únicas: $uniqueRuntimeFunctions"
                 )
+
                 appendLine(
-                    "Categorias identificadas: ${runtimeFunctionsByCategory.size}"
+                    "Categorias identificadas: " +
+                        runtimeFunctionsByCategory.size
+                )
+
+                appendLine(
+                    "Funções no ranking: ${topFunctions.size}"
                 )
 
                 appendLine()
                 appendLine("OBSERVAÇÕES")
                 appendLine("--------------------------")
+
                 appendLine("Busca limitada à raiz selecionada.")
                 appendLine("Classificação de bibliotecas é estimativa.")
-                appendLine("Contagens de símbolos incluem EXE e DLLs.")
-                appendLine("Encaminhamentos são verificados na raiz.")
-                appendLine("Importações dinâmicas e atrasadas não analisadas.")
-                appendLine("Símbolos presentes não garantem compatibilidade.")
-                appendLine("Categorias UCRT são classificações diagnósticas.")
-                appendLine("Nenhuma função UCRT foi implementada nesta etapa.")
+
+                appendLine(
+                    "Contagens de símbolos incluem EXE e DLLs."
+                )
+
+                appendLine(
+                    "Ocorrências representam importações analisadas, " +
+                        "não chamadas durante a execução."
+                )
+
+                appendLine(
+                    "Funções únicas são nomes distintos identificados."
+                )
+
+                appendLine(
+                    "Encaminhamentos são verificados na raiz."
+                )
+
+                appendLine(
+                    "Importações dinâmicas e atrasadas não analisadas."
+                )
+
+                appendLine(
+                    "Símbolos presentes não garantem compatibilidade."
+                )
+
+                appendLine(
+                    "Categorias UCRT são classificações diagnósticas."
+                )
+
+                appendLine(
+                    "Nenhuma função UCRT foi implementada nesta etapa."
+                )
+
                 appendLine("Nenhum arquivo original foi modificado.")
                 appendLine("Nenhum executável ou DLL foi executado.")
                 appendLine("FIM DO RELATÓRIO")
