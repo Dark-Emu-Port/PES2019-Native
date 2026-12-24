@@ -1,3 +1,4 @@
+
 package com.pesnative
 
 import android.app.Activity
@@ -141,7 +142,7 @@ class MainActivity : Activity() {
 
         paragraph(
             "Selecione a pasta que contém os arquivos " +
-            "originais do PES 2019 para PC."
+            "do PES 2019 para PC."
         )
 
         button("Selecionar pasta do jogo") {
@@ -257,7 +258,10 @@ class MainActivity : Activity() {
         }
     }
 
+    // RELATÓRIO COMPLETO: PASTA + ANÁLISE DE DLLs
     private fun showFolderReport() {
+        if (analyzing) return
+
         val uri = folderUri()
 
         if (uri == null || !hasFolderAccess()) {
@@ -265,59 +269,126 @@ class MainActivity : Activity() {
             return
         }
 
-        val result = GameFolderInspector.inspect(this, uri)
+        startLoading(
+            "Análise completa do PES 2019",
+            "Verificando a pasta, as importações de " +
+            "PES2019.exe e as bibliotecas DLL.\n\n" +
+            "Aguarde a conclusão."
+        )
 
-        val report = buildString {
-            appendLine("RELATÓRIO PES 2019 NATIVE")
-            appendLine("==========================")
+        val appContext = applicationContext
 
-            if (result.error != null) {
-                appendLine("Erro: ${result.error}")
-            } else {
-                appendLine("Acesso à pasta: OK")
-                appendLine("Itens: ${result.entries.size}")
-                appendLine(
-                    "Pastas: ${result.entries.count { it.isDirectory }}"
+        Thread {
+            val report = try {
+                val folder = GameFolderInspector.inspect(
+                    appContext,
+                    uri
                 )
-                appendLine(
-                    "Arquivos: ${result.entries.count { !it.isDirectory }}"
-                )
-                appendLine("Executáveis: ${result.executables.size}")
-                appendLine()
-                appendLine("ARQUIVOS .EXE")
-                appendLine("--------------------------")
 
-                if (result.executables.isEmpty()) {
-                    appendLine("Nenhum .exe encontrado na raiz.")
-                } else {
-                    result.executables.forEach { appendLine(it) }
-                }
+                val folderReport = buildString {
+                    appendLine("RELATÓRIO PES 2019 NATIVE")
+                    appendLine("==========================")
 
-                appendLine()
-                appendLine("CONTEÚDO DA PASTA")
-                appendLine("--------------------------")
-
-                result.entries.forEach { entry ->
-                    val type = if (entry.isDirectory) {
-                        "[PASTA]"
+                    if (folder.error != null) {
+                        appendLine("Erro: ${folder.error}")
                     } else {
-                        "[ARQUIVO]"
-                    }
+                        appendLine("Acesso à pasta: OK")
+                        appendLine("Itens: ${folder.entries.size}")
+                        appendLine(
+                            "Pastas: " +
+                            folder.entries.count { it.isDirectory }
+                        )
+                        appendLine(
+                            "Arquivos: " +
+                            folder.entries.count { !it.isDirectory }
+                        )
+                        appendLine(
+                            "Executáveis: ${folder.executables.size}"
+                        )
 
-                    appendLine("$type ${entry.name}")
+                        appendLine()
+                        appendLine("ARQUIVOS .EXE")
+                        appendLine("--------------------------")
+
+                        if (folder.executables.isEmpty()) {
+                            appendLine("Nenhum .exe encontrado na raiz.")
+                        } else {
+                            folder.executables.forEach {
+                                appendLine(it)
+                            }
+                        }
+
+                        appendLine()
+                        appendLine("CONTEÚDO DA PASTA")
+                        appendLine("--------------------------")
+
+                        folder.entries.forEach { entry ->
+                            val type = if (entry.isDirectory) {
+                                "[PASTA]"
+                            } else {
+                                "[ARQUIVO]"
+                            }
+
+                            appendLine("$type ${entry.name}")
+                        }
+                    }
                 }
+
+                val libraryReport = if (folder.error != null) {
+                    "Inspeção de DLLs não executada: erro na pasta."
+                } else {
+                    try {
+                        val analysis = PeAnalyzer.analyzeGame(
+                            context = appContext,
+                            treeUri = uri,
+                            fileName = "PES2019.exe"
+                        )
+
+                        if (!analysis.success) {
+                            "Falha ao analisar PES2019.exe:\n" +
+                            analysis.report
+                        } else {
+                            val inspection = GameLibraryInspector.inspect(
+                                context = appContext,
+                                treeUri = uri,
+                                importedNames = analysis.imports.map {
+                                    it.name
+                                }
+                            )
+
+                            inspection.report
+                        }
+                    } catch (e: Exception) {
+                        "Erro na inspeção de DLLs: " +
+                        (e.message ?: "Erro desconhecido.")
+                    }
+                }
+
+                buildString {
+                    appendLine(folderReport)
+                    appendLine()
+                    appendLine("ANÁLISE DE BIBLIOTECAS DLL")
+                    appendLine("==========================")
+                    appendLine(libraryReport)
+                    appendLine()
+                    appendLine("==========================")
+                    appendLine("FIM DO RELATÓRIO")
+                }
+            } catch (e: Exception) {
+                "ERRO NA ANÁLISE COMPLETA\n" +
+                (e.message ?: "Erro desconhecido.")
             }
 
-            appendLine()
-            appendLine("==========================")
-            appendLine("FIM DO RELATÓRIO")
-        }
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
 
-        showReport(
-            title = "Relatório do PES 2019",
-            report = report,
-            allowFolderChange = true
-        )
+                showReport(
+                    title = "Relatório completo do PES 2019",
+                    report = report,
+                    allowFolderChange = true
+                )
+            }
+        }.start()
     }
 
     private fun showExecutableSelection() {
@@ -486,7 +557,6 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    // NOVO: inventário de bibliotecas DLL
     private fun showLibraryReport() {
         if (analyzing) return
 
@@ -663,6 +733,8 @@ class MainActivity : Activity() {
     }
 
     private fun checkGame() {
+        if (analyzing) return
+
         val uri = folderUri()
 
         if (uri == null || !hasFolderAccess()) {
