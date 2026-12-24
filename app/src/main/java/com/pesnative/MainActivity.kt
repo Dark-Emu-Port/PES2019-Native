@@ -216,6 +216,10 @@ class MainActivity : Activity() {
             showFolderReport()
         }
 
+        button("Analisar executável PE") {
+            showExecutableSelection()
+        }
+
         button("Configurações gráficas") {
             showGraphics()
         }
@@ -302,17 +306,80 @@ class MainActivity : Activity() {
             appendLine("FIM DO RELATÓRIO")
         }
 
+        showReport(
+            title = "Relatório do PES 2019",
+            report = report,
+            allowFolderChange = true
+        )
+    }
+
+    private fun showExecutableSelection() {
+        if (!hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        val files = arrayOf(
+            "PES2019.exe",
+            "PES2019_original.exe"
+        )
+
         AlertDialog.Builder(this)
-            .setTitle("Relatório do PES 2019")
+            .setTitle("Selecionar executável")
+            .setItems(files) { _, index ->
+                analyzeExecutable(files[index])
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun analyzeExecutable(fileName: String) {
+        val uri = folderUri()
+
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        val result = PeAnalyzer.analyzeGame(
+            context = this,
+            treeUri = uri,
+            fileName = fileName
+        )
+
+        val title = if (result.success) {
+            "Análise PE concluída"
+        } else {
+            "Erro na análise PE"
+        }
+
+        showReport(
+            title = title,
+            report = result.report,
+            allowFolderChange = false
+        )
+    }
+
+    private fun showReport(
+        title: String,
+        report: String,
+        allowFolderChange: Boolean
+    ) {
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
             .setMessage(report)
             .setPositiveButton("Copiar relatório") { _, _ ->
                 copyReport(report)
             }
             .setNegativeButton("Fechar", null)
-            .setNeutralButton("Alterar pasta") { _, _ ->
+
+        if (allowFolderChange) {
+            builder.setNeutralButton("Alterar pasta") { _, _ ->
                 selectFolder()
             }
-            .show()
+        }
+
+        builder.show()
     }
 
     private fun copyReport(report: String) {
@@ -360,9 +427,7 @@ class MainActivity : Activity() {
                     .setTitle("Executável não encontrado")
                     .setMessage(
                         "Nenhum arquivo .exe foi encontrado " +
-                        "na raiz da pasta selecionada. " +
-                        "Confira se ela contém os arquivos " +
-                        "principais do jogo."
+                        "na raiz da pasta selecionada."
                     )
                     .setPositiveButton("Analisar") { _, _ ->
                         showFolderReport()
@@ -378,9 +443,9 @@ class MainActivity : Activity() {
                     "Verificação concluída",
                     "Executáveis encontrados:\n\n" +
                     result.executables.joinToString("\n") +
-                    "\n\nO runtime ainda não foi implementado. " +
-                    "O próximo passo será analisar o " +
-                    "executável principal."
+                    "\n\nO runtime Android ainda não foi " +
+                    "implementado. Use Analisar executável PE " +
+                    "para verificar a estrutura do jogo."
                 )
             }
         }
