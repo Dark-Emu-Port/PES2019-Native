@@ -1,11 +1,5 @@
 package com.pesnative
 
-/**
- * Comunicação entre Kotlin e a biblioteca nativa PES2019.
- *
- * Esta camada permite testar a biblioteca ARM64.
- * Ainda não executa o PES 2019.
- */
 object NativeRuntime {
 
     enum class RuntimeState {
@@ -29,26 +23,21 @@ object NativeRuntime {
     @Volatile
     private var errorMessage = ""
 
-    /**
-     * Métodos JNI implementados em native-lib.cpp.
-     */
     private external fun nativeGetInfo(): String
-
     private external fun nativeTestMemory(): Boolean
 
-    /**
-     * Carrega a biblioteca e verifica a comunicação JNI.
-     */
+    private external fun nativeAllocate(size: Long): Long
+    private external fun nativeFree(address: Long): Boolean
+    private external fun nativeGetAllocatedBytes(): Long
+    private external fun nativeGetAllocationCount(): Int
+    private external fun nativeFreeAll(): Int
+
     @Synchronized
     fun initialize(): RuntimeInfo {
-        if (state == RuntimeState.LOADED) {
-            return getInfo()
-        }
+        if (state == RuntimeState.LOADED) return getInfo()
 
         return try {
             System.loadLibrary(LIBRARY_NAME)
-
-            // Verifica se a comunicação JNI funciona.
             nativeGetInfo()
 
             state = RuntimeState.LOADED
@@ -58,15 +47,13 @@ object NativeRuntime {
 
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
-            errorMessage =
-                e.message ?: "Erro ao carregar a biblioteca nativa."
+            errorMessage = e.message ?: "Erro ao carregar biblioteca."
 
             getInfo()
 
         } catch (e: SecurityException) {
             state = RuntimeState.ERROR
-            errorMessage =
-                e.message ?: "Permissão negada."
+            errorMessage = e.message ?: "Permissão negada."
 
             getInfo()
         }
@@ -93,9 +80,6 @@ object NativeRuntime {
         )
     }
 
-    /**
-     * Retorna informações da biblioteca C++.
-     */
     fun getNativeInfo(): String {
         if (!isLoaded()) {
             return "Biblioteca nativa não carregada."
@@ -108,13 +92,8 @@ object NativeRuntime {
         }
     }
 
-    /**
-     * Testa malloc, calloc, realloc e free.
-     */
     fun testMemory(): Boolean {
-        if (!isLoaded()) {
-            return false
-        }
+        if (!isLoaded()) return false
 
         return try {
             nativeTestMemory()
@@ -123,13 +102,64 @@ object NativeRuntime {
         }
     }
 
+    // ======================================
+    // GERENCIADOR DE MEMÓRIA NATIVA
+    // ======================================
+
+    fun allocate(size: Long): Long {
+        if (!isLoaded()) return 0L
+        if (size <= 0L) return 0L
+
+        return try {
+            nativeAllocate(size)
+        } catch (e: UnsatisfiedLinkError) {
+            0L
+        }
+    }
+
+    fun free(address: Long): Boolean {
+        if (!isLoaded() || address == 0L) return false
+
+        return try {
+            nativeFree(address)
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    fun getAllocatedBytes(): Long {
+        if (!isLoaded()) return 0L
+
+        return try {
+            nativeGetAllocatedBytes()
+        } catch (e: UnsatisfiedLinkError) {
+            0L
+        }
+    }
+
+    fun getAllocationCount(): Int {
+        if (!isLoaded()) return 0
+
+        return try {
+            nativeGetAllocationCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
+        }
+    }
+
+    fun freeAll(): Int {
+        if (!isLoaded()) return 0
+
+        return try {
+            nativeFreeAll()
+        } catch (e: UnsatisfiedLinkError) {
+            0
+        }
+    }
+
     fun isLoaded(): Boolean =
         state == RuntimeState.LOADED
 
-    /**
-     * Reinicia somente o estado lógico.
-     * Não descarrega bibliotecas da JVM.
-     */
     @Synchronized
     fun resetStatus() {
         state = RuntimeState.NOT_LOADED
