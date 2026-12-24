@@ -25,7 +25,7 @@ object GameLibraryInspector {
         val ordinal: Long? = null
     ) {
         fun display(): String =
-            name ?: "Ordinal: $ordinal"
+            name ?: "#$ordinal"
     }
 
     private data class Dependency(
@@ -56,6 +56,26 @@ object GameLibraryInspector {
         val library: LibraryInfo,
         val pe: PeInfo? = null,
         val error: String? = null
+    )
+
+    private data class Resolution(
+        val status: String,
+        val detail: String,
+        val forwarded: Boolean = false
+    )
+
+    private data class Stats(
+        var local: Int = 0,
+        var windows: Int = 0,
+        var runtime: Int = 0,
+        var unknown: Int = 0,
+        var matched: Int = 0,
+        var missing: Int = 0,
+        var forwarded: Int = 0,
+        var pending: Int = 0,
+        var unusual: Int = 0,
+        var architectureWarnings: Int = 0,
+        var readErrors: Int = 0
     )
 
     private fun normalize(name: String): String =
@@ -92,14 +112,61 @@ object GameLibraryInspector {
         return low or (high shl 32)
     }
 
+    private fun classify(name: String): String {
+        val n = normalize(name)
+
+        if (
+            n.startsWith("api-ms-win-") ||
+            n.startsWith("ext-ms-win-")
+        ) {
+            return "Windows"
+        }
+
+        if (
+            n.startsWith("vcruntime") ||
+            n.startsWith("msvcp") ||
+            n.startsWith("concrt") ||
+            n.startsWith("vcomp") ||
+            n == "ucrtbase.dll" ||
+            n == "msvcrt.dll"
+        ) {
+            return "Runtime"
+        }
+
+        val windows = setOf(
+            "kernel32.dll", "kernelbase.dll",
+            "ntdll.dll", "user32.dll",
+            "gdi32.dll", "advapi32.dll",
+            "shell32.dll", "shlwapi.dll",
+            "ole32.dll", "oleaut32.dll",
+            "comdlg32.dll", "comctl32.dll",
+            "ws2_32.dll", "winmm.dll",
+            "version.dll", "imm32.dll",
+            "setupapi.dll", "crypt32.dll",
+            "bcrypt.dll", "secur32.dll",
+            "iphlpapi.dll", "psapi.dll",
+            "dbghelp.dll", "d3d9.dll",
+            "d3d11.dll", "d3d12.dll",
+            "dxgi.dll", "dinput8.dll",
+            "dsound.dll", "mscoree.dll",
+            "xinput1_3.dll", "xinput1_4.dll",
+            "xaudio2_7.dll", "xaudio2_9.dll",
+            "d3dcompiler_47.dll", "opengl32.dll",
+            "winhttp.dll", "wininet.dll",
+            "mswsock.dll", "normaliz.dll",
+            "cfgmgr32.dll", "powrprof.dll",
+            "dwmapi.dll", "uxtheme.dll"
+        )
+
+        return if (n in windows) "Windows" else "Desconhecida"
+    }
+
     private fun readPe(
         context: Context,
         uri: Uri
     ): PeInfo {
         val temp = File.createTempFile(
-            "pes_dll_",
-            ".tmp",
-            context.cacheDir
+            "pes_dll_", ".tmp", context.cacheDir
         )
 
         try {
@@ -114,12 +181,10 @@ object GameLibraryInspector {
 
                     while (true) {
                         val n = input.read(buffer)
-
                         if (n < 0) break
                         if (n == 0) continue
 
                         total += n
-
                         require(total <= 536_870_912L) {
                             "DLL excede o limite de 512 MB"
                         }
@@ -140,12 +205,10 @@ object GameLibraryInspector {
                     ) {
                         "Posição inválida no arquivo"
                     }
-
                     file.seek(position)
                 }
 
                 seek(0, 64)
-
                 require(u16(file) == 0x5A4D) {
                     "Assinatura MZ inválida"
                 }
@@ -154,7 +217,6 @@ object GameLibraryInspector {
                 val peOffset = u32(file)
 
                 seek(peOffset, 24)
-
                 require(u32(file) == 0x00004550L) {
                     "Assinatura PE inválida"
                 }
@@ -224,10 +286,7 @@ object GameLibraryInspector {
                     )
                 }
 
-                fun rvaToOffset(
-                    rva: Long,
-                    size: Long
-                ): Long {
+                fun rvaToOffset(rva: Long, size: Long): Long {
                     require(rva >= 0 && size >= 0)
 
                     if (
@@ -267,10 +326,7 @@ object GameLibraryInspector {
                         seek(offset, 1)
 
                         val byte = file.readUnsignedByte()
-
-                        if (byte == 0) {
-                            return result.toString()
-                        }
+                        if (byte == 0) return result.toString()
 
                         result.append(byte.toChar())
                     }
@@ -278,7 +334,6 @@ object GameLibraryInspector {
                     error("String PE sem terminador")
                 }
 
-                // EXPORTAÇÕES
                 val names = mutableSetOf<String>()
                 val ordinals = mutableSetOf<Long>()
                 val forwardedNames = mutableMapOf<String, String>()
@@ -288,7 +343,6 @@ object GameLibraryInspector {
 
                 if (exportRva != 0L && exportSize != 0L) {
                     val exportOffset = rvaToOffset(exportRva, 40)
-
                     seek(exportOffset + 16, 24)
 
                     val ordinalBase = u32(file)
@@ -307,8 +361,7 @@ object GameLibraryInspector {
 
                     if (functionCount > 0) {
                         val functionsOffset = rvaToOffset(
-                            functionsRva,
-                            functionCount * 4
+                            functionsRva, functionCount * 4
                         )
 
                         for (i in 0 until functionCount.toInt()) {
@@ -332,13 +385,11 @@ object GameLibraryInspector {
 
                     if (nameCount > 0) {
                         val namesOffset = rvaToOffset(
-                            namesRva,
-                            nameCount * 4
+                            namesRva, nameCount * 4
                         )
 
                         val indicesOffset = rvaToOffset(
-                            nameOrdinalsRva,
-                            nameCount * 2
+                            nameOrdinalsRva, nameCount * 2
                         )
 
                         for (i in 0 until nameCount.toInt()) {
@@ -350,13 +401,10 @@ object GameLibraryInspector {
                             }
 
                             val ordinal = ordinalBase + index
-
                             if (ordinal !in ordinals) continue
 
                             seek(namesOffset + i * 4L, 4)
-                            val nameRva = u32(file)
-                            val name = readString(nameRva)
-
+                            val name = readString(u32(file))
                             names.add(name)
 
                             forwardedOrdinals[ordinal]?.let {
@@ -366,22 +414,19 @@ object GameLibraryInspector {
                     }
                 }
 
-                // IMPORTAÇÕES
                 val imports = mutableListOf<Dependency>()
                 val (importRva, importSize) = importDirectory
 
                 if (importRva != 0L && importSize != 0L) {
-                    val descriptorLimit = minOf(
-                        importSize / 20,
-                        4096L
+                    val limit = minOf(
+                        importSize / 20, 4096L
                     ).toInt()
 
                     var terminated = false
 
-                    for (i in 0 until descriptorLimit) {
+                    for (i in 0 until limit) {
                         val descriptor = rvaToOffset(
-                            importRva + i * 20L,
-                            20
+                            importRva + i * 20L, 20
                         )
 
                         seek(descriptor, 20)
@@ -423,8 +468,7 @@ object GameLibraryInspector {
 
                             for (j in 0 until 65536) {
                                 val offset = rvaToOffset(
-                                    thunkRva + j * step,
-                                    step
+                                    thunkRva + j * step, step
                                 )
 
                                 seek(offset, step)
@@ -457,10 +501,10 @@ object GameLibraryInspector {
                                         "RVA de importação inválido"
                                     }
 
-                                    val name = readString(value + 2)
-
                                     functions.add(
-                                        Symbol(name = name)
+                                        Symbol(
+                                            name = readString(value + 2)
+                                        )
                                     )
                                 }
                             }
@@ -496,60 +540,146 @@ object GameLibraryInspector {
         }
     }
 
-    private fun isWindowsComponent(name: String): Boolean {
-        val normalized = normalize(name)
+    private fun resolveSymbol(
+        dllName: String,
+        symbol: Symbol,
+        localByName: Map<String, List<ParsedLibrary>>
+    ): Resolution {
+        var currentDll = normalize(dllName)
+        var currentSymbol = symbol
+        var forwarded = false
+        val visited = mutableSetOf<String>()
+        val chain = mutableListOf<String>()
 
-        if (
-            normalized.startsWith("api-ms-win-") ||
-            normalized.startsWith("ext-ms-win-")
-        ) {
-            return true
+        repeat(32) {
+            val key = "$currentDll!${currentSymbol.display()}"
+
+            if (!visited.add(key)) {
+                return Resolution(
+                    "PENDENTE",
+                    (chain + "Ciclo: $key").joinToString(" -> "),
+                    forwarded
+                )
+            }
+
+            chain.add(key)
+
+            val candidates = localByName[currentDll].orEmpty()
+
+            if (candidates.isEmpty()) {
+                return Resolution(
+                    "PENDENTE",
+                    chain.joinToString(" -> ") +
+                        " [ausente: ${classify(currentDll)}]",
+                    forwarded
+                )
+            }
+
+            if (candidates.size != 1) {
+                return Resolution(
+                    "PENDENTE",
+                    chain.joinToString(" -> ") +
+                        " [nome ambíguo]",
+                    forwarded
+                )
+            }
+
+            val pe = candidates.first().pe
+                ?: return Resolution(
+                    "PENDENTE",
+                    chain.joinToString(" -> ") +
+                        " [DLL não analisável]",
+                    forwarded
+                )
+
+            val exports = pe.exports
+
+            val exists = when {
+                currentSymbol.name != null ->
+                    currentSymbol.name in exports.names
+
+                currentSymbol.ordinal != null ->
+                    currentSymbol.ordinal in exports.ordinals
+
+                else -> false
+            }
+
+            if (!exists) {
+                return Resolution(
+                    "AUSENTE",
+                    chain.joinToString(" -> "),
+                    forwarded
+                )
+            }
+
+            val target = when {
+                currentSymbol.name != null ->
+                    exports.forwardedNames[currentSymbol.name]
+
+                currentSymbol.ordinal != null ->
+                    exports.forwardedOrdinals[currentSymbol.ordinal]
+
+                else -> null
+            }
+
+            if (target == null) {
+                return Resolution(
+                    "OK",
+                    chain.joinToString(" -> "),
+                    forwarded
+                )
+            }
+
+            forwarded = true
+
+            val separator = target.lastIndexOf('.')
+
+            if (
+                separator <= 0 ||
+                separator >= target.length - 1
+            ) {
+                return Resolution(
+                    "PENDENTE",
+                    chain.joinToString(" -> ") +
+                        " -> $target [formato não reconhecido]",
+                    true
+                )
+            }
+
+            val module = target.substring(0, separator)
+            val targetSymbol = target.substring(separator + 1)
+
+            currentDll = normalize(
+                if (module.endsWith(".dll", true)) {
+                    module
+                } else {
+                    "$module.dll"
+                }
+            )
+
+            currentSymbol = if (targetSymbol.startsWith("#")) {
+                val ordinal = targetSymbol.drop(1).toLongOrNull()
+
+                if (ordinal == null || ordinal !in 0..65535) {
+                    return Resolution(
+                        "PENDENTE",
+                        chain.joinToString(" -> ") +
+                            " -> $target [ordinal inválido]",
+                        true
+                    )
+                }
+
+                Symbol(ordinal = ordinal)
+            } else {
+                Symbol(name = targetSymbol)
+            }
         }
 
-        return normalized in setOf(
-            "kernel32.dll",
-            "kernelbase.dll",
-            "ntdll.dll",
-            "user32.dll",
-            "gdi32.dll",
-            "advapi32.dll",
-            "shell32.dll",
-            "shlwapi.dll",
-            "ole32.dll",
-            "oleaut32.dll",
-            "comdlg32.dll",
-            "comctl32.dll",
-            "ws2_32.dll",
-            "winmm.dll",
-            "version.dll",
-            "imm32.dll",
-            "setupapi.dll",
-            "crypt32.dll",
-            "bcrypt.dll",
-            "secur32.dll",
-            "iphlpapi.dll",
-            "psapi.dll",
-            "dbghelp.dll",
-            "ucrtbase.dll",
-            "msvcrt.dll",
-            "d3d11.dll",
-            "d3d12.dll",
-            "dxgi.dll",
-            "dinput8.dll",
-            "xinput1_3.dll",
-            "xinput1_4.dll",
-            "xaudio2_7.dll",
-            "xaudio2_9.dll",
-            "d3dcompiler_47.dll",
-            "opengl32.dll",
-            "winhttp.dll",
-            "wininet.dll",
-            "mswsock.dll",
-            "normaliz.dll",
-            "cfgmgr32.dll",
-            "powrprof.dll",
-            "dwmapi.dll",
-            "uxtheme.dll"
+        return Resolution(
+            "PENDENTE",
+            chain.joinToString(" -> ") +
+                " [limite de encaminhamentos]",
+            forwarded
         )
     }
 
@@ -560,14 +690,11 @@ object GameLibraryInspector {
     ): InspectionResult {
         return try {
             val resolver = context.contentResolver
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
 
-            val rootId = DocumentsContract
-                .getTreeDocumentId(treeUri)
-
-            val childrenUri = DocumentsContract
-                .buildChildDocumentsUriUsingTree(
-                    treeUri,
-                    rootId
+            val childrenUri =
+                DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri, rootId
                 )
 
             val projection = arrayOf(
@@ -579,14 +706,9 @@ object GameLibraryInspector {
             val libraries = mutableListOf<LibraryInfo>()
 
             val cursor = resolver.query(
-                childrenUri,
-                projection,
-                null,
-                null,
-                null
+                childrenUri, projection, null, null, null
             ) ?: return InspectionResult(
-                false,
-                "Não foi possível listar a pasta."
+                false, "Não foi possível listar a pasta."
             )
 
             cursor.use {
@@ -595,33 +717,27 @@ object GameLibraryInspector {
                 val mimeIndex = it.getColumnIndexOrThrow(projection[2])
 
                 while (it.moveToNext()) {
-                    val name = it.getString(nameIndex)
-                        ?: continue
+                    val name = it.getString(nameIndex) ?: continue
 
                     if (
                         it.getString(mimeIndex) ==
                         DocumentsContract.Document.MIME_TYPE_DIR
-                    ) {
-                        continue
-                    }
+                    ) continue
 
                     if (!name.endsWith(".dll", true)) continue
 
-                    val uri = DocumentsContract
-                        .buildDocumentUriUsingTree(
-                            treeUri,
-                            it.getString(idIndex)
+                    val uri =
+                        DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri, it.getString(idIndex)
                         )
 
                     libraries.add(
-                        LibraryInfo(
-                            name = name,
-                            architecture = "A analisar",
-                            uri = uri
-                        )
+                        LibraryInfo(name, "A analisar", uri)
                     )
                 }
             }
+
+            val stats = Stats()
 
             val parsed = libraries
                 .sortedBy { normalize(it.name) }
@@ -636,10 +752,11 @@ object GameLibraryInspector {
                             pe = pe
                         )
                     } catch (e: Exception) {
+                        stats.readErrors++
+
                         ParsedLibrary(
                             library = lib,
-                            error = e.message
-                                ?: e.javaClass.simpleName
+                            error = e.message ?: e.javaClass.simpleName
                         )
                     }
                 }
@@ -671,13 +788,74 @@ object GameLibraryInspector {
                 ?.groupBy { normalize(it.name) }
                 .orEmpty()
 
-            var localEdges = 0
-            var windowsEdges = 0
-            var unknownEdges = 0
-            var matchedSymbols = 0
-            var missingSymbols = 0
-            var forwardedSymbols = 0
-            var failedLibraries = 0
+            fun countResolution(result: Resolution) {
+                when (result.status) {
+                    "OK" -> stats.matched++
+                    "AUSENTE" -> stats.missing++
+                    else -> stats.pending++
+                }
+
+                if (result.forwarded) stats.forwarded++
+            }
+
+            val directReport = buildString {
+                if (peResult == null || !peResult.success) {
+                    appendLine("Falha ao analisar o EXE.")
+                    if (peResult != null) {
+                        appendLine(peResult.report)
+                    }
+                } else {
+                    for (name in found) {
+                        appendLine()
+                        appendLine(name)
+
+                        val required = exeFunctions[name]
+                            .orEmpty()
+                            .flatMap { it.functions }
+
+                        var ok = 0
+                        var missing = 0
+                        var pending = 0
+                        var forwarded = 0
+
+                        for (function in required) {
+                            val result = resolveSymbol(
+                                name,
+                                Symbol(
+                                    name = function.name,
+                                    ordinal = function.ordinal
+                                ),
+                                localByName
+                            )
+
+                            countResolution(result)
+
+                            when (result.status) {
+                                "OK" -> ok++
+                                "AUSENTE" -> missing++
+                                else -> pending++
+                            }
+
+                            if (result.forwarded) forwarded++
+
+                            if (
+                                result.forwarded ||
+                                result.status != "OK"
+                            ) {
+                                appendLine(
+                                    "  ${result.status}: ${result.detail}"
+                                )
+                            }
+                        }
+
+                        appendLine("  Importados: ${required.size}")
+                        appendLine("  Resolvidos: $ok")
+                        appendLine("  Símbolos ausentes: $missing")
+                        appendLine("  Pendentes: $pending")
+                        appendLine("  Encaminhados: $forwarded")
+                    }
+                }
+            }
 
             val dependencyReport = buildString {
                 for (entry in parsed) {
@@ -688,24 +866,22 @@ object GameLibraryInspector {
                     val pe = entry.pe
 
                     if (pe == null) {
-                        failedLibraries++
                         appendLine("Erro de leitura: ${entry.error}")
                         continue
                     }
 
                     appendLine("Arquitetura: ${pe.architecture}")
-                    appendLine("Nomes exportados: ${pe.exports.names.size}")
-                    appendLine("Ordinais exportados: ${pe.exports.ordinals.size}")
+                    appendLine(
+                        "Nomes exportados: ${pe.exports.names.size}"
+                    )
+                    appendLine(
+                        "Ordinais exportados: ${pe.exports.ordinals.size}"
+                    )
                     appendLine(
                         "Exportações encaminhadas: " +
                             pe.exports.forwardedOrdinals.size
                     )
-
                     appendLine("Dependências: ${pe.imports.size}")
-
-                    if (pe.imports.isEmpty()) {
-                        appendLine("Nenhuma importação estática identificada.")
-                    }
 
                     for (dep in pe.imports) {
                         val depName = normalize(dep.name)
@@ -713,124 +889,126 @@ object GameLibraryInspector {
 
                         appendLine()
                         appendLine("  ${dep.name}")
-                        appendLine("    Símbolos importados: ${dep.functions.size}")
+                        appendLine(
+                            "    Símbolos importados: ${dep.functions.size}"
+                        )
+
+                        if (!depName.endsWith(".dll")) {
+                            stats.unusual++
+                            appendLine(
+                                "    AVISO: nome de dependência incomum"
+                            )
+                        }
 
                         if (candidates.isEmpty()) {
-                            if (isWindowsComponent(depName)) {
-                                windowsEdges++
-                                appendLine("    Estado: possível componente Windows")
-                            } else {
-                                unknownEdges++
-                                appendLine("    Estado: ausente na raiz")
+                            val type = classify(depName)
+
+                            when (type) {
+                                "Windows" -> stats.windows++
+                                "Runtime" -> stats.runtime++
+                                else -> stats.unknown++
                             }
 
+                            appendLine("    Estado: ausente na raiz")
+                            appendLine("    Classificação: $type")
                             continue
                         }
 
-                        localEdges++
+                        stats.local++
 
-                        if (candidates.size > 1) {
-                            appendLine("    Estado: múltiplas DLLs com esse nome")
+                        if (candidates.size != 1) {
+                            appendLine("    Estado: nome ambíguo")
                             continue
                         }
 
                         val target = candidates.first().pe
 
                         if (target == null) {
-                            appendLine("    Estado: presente, mas não analisável")
+                            appendLine(
+                                "    Estado: presente, não analisável"
+                            )
                             continue
                         }
 
                         appendLine("    Estado: presente na raiz")
 
                         if (target.architecture != pe.architecture) {
-                            appendLine("    AVISO: arquiteturas diferentes")
+                            stats.architectureWarnings++
+                            appendLine(
+                                "    AVISO: arquiteturas diferentes"
+                            )
                         }
 
-                        var matched = 0
+                        var ok = 0
+                        var missing = 0
+                        var pending = 0
                         var forwarded = 0
-                        val missing = mutableListOf<String>()
 
                         for (symbol in dep.functions) {
-                            val exists = when {
-                                symbol.name != null ->
-                                    symbol.name in target.exports.names
+                            val result = resolveSymbol(
+                                depName, symbol, localByName
+                            )
 
-                                symbol.ordinal != null ->
-                                    symbol.ordinal in target.exports.ordinals
+                            countResolution(result)
 
-                                else -> false
+                            when (result.status) {
+                                "OK" -> ok++
+                                "AUSENTE" -> missing++
+                                else -> pending++
                             }
 
-                            if (!exists) {
-                                missing.add(symbol.display())
-                                continue
-                            }
+                            if (result.forwarded) forwarded++
 
-                            matched++
-
-                            val forward = when {
-                                symbol.name != null ->
-                                    target.exports.forwardedNames[symbol.name]
-
-                                symbol.ordinal != null ->
-                                    target.exports.forwardedOrdinals[symbol.ordinal]
-
-                                else -> null
-                            }
-
-                            if (forward != null) {
-                                forwarded++
+                            if (
+                                result.forwarded ||
+                                result.status != "OK"
+                            ) {
                                 appendLine(
-                                    "    Encaminhada: ${symbol.display()} -> $forward"
+                                    "    ${result.status}: ${result.detail}"
                                 )
                             }
                         }
 
-                        matchedSymbols += matched
-                        missingSymbols += missing.size
-                        forwardedSymbols += forwarded
-
-                        appendLine("    Encontrados: $matched")
-                        appendLine("    Não encontrados: ${missing.size}")
+                        appendLine("    Resolvidos: $ok")
+                        appendLine("    Símbolos ausentes: $missing")
+                        appendLine("    Pendentes: $pending")
                         appendLine("    Encaminhados: $forwarded")
-
-                        for (symbol in missing) {
-                            appendLine("    Faltando: $symbol")
-                        }
                     }
                 }
             }
 
             val report = buildString {
-                appendLine("RELATÓRIO PES 2019 — ETAPA 6")
+                appendLine("RELATÓRIO PES 2019 — ETAPA 7")
                 appendLine("================================")
                 appendLine()
                 appendLine("DLLs na raiz: ${libraries.size}")
-                appendLine("Importações distintas do EXE: ${exeImports.size}")
+                appendLine(
+                    "Importações distintas do EXE: ${exeImports.size}"
+                )
                 appendLine("Importadas presentes: ${found.size}")
                 appendLine("Importadas ausentes: ${absent.size}")
-                appendLine("DLLs com erro de leitura: $failedLibraries")
-                appendLine()
+                appendLine("DLLs com erro de leitura: ${stats.readErrors}")
 
+                appendLine()
                 appendLine("DLLs LOCAIS")
                 appendLine("--------------------------")
 
                 for (entry in parsed) {
                     val lib = entry.library
-
-                    val status = if (normalize(lib.name) in exeImports) {
-                        "IMPORTADA PELO EXE"
-                    } else {
-                        "NÃO IMPORTADA DIRETAMENTE PELO EXE"
-                    }
+                    val direct = normalize(lib.name) in exeImports
 
                     appendLine(lib.name)
                     appendLine("  Arquitetura: ${lib.architecture}")
-                    appendLine("  Estado: $status")
+                    appendLine(
+                        if (direct) {
+                            "  Estado: IMPORTADA PELO EXE"
+                        } else {
+                            "  Estado: NÃO IMPORTADA DIRETAMENTE"
+                        }
+                    )
 
-                    if (entry.error != null) {
-                        appendLine("  Erro: ${entry.error}")
+                    entry.error?.let {
+                        appendLine("  Erro: $it")
                     }
                 }
 
@@ -838,111 +1016,16 @@ object GameLibraryInspector {
                 appendLine("IMPORTAÇÕES DO EXE AUSENTES NA RAIZ")
                 appendLine("--------------------------")
 
-                if (absent.isEmpty()) {
-                    appendLine("Nenhuma.")
-                }
+                if (absent.isEmpty()) appendLine("Nenhuma.")
 
                 for (name in absent) {
-                    val type = if (isWindowsComponent(name)) {
-                        "possível componente Windows"
-                    } else {
-                        "dependência não identificada"
-                    }
-
-                    appendLine("$name — $type")
+                    appendLine("$name — ${classify(name)}")
                 }
 
                 appendLine()
                 appendLine("COMPARAÇÃO DO EXE COM DLLs LOCAIS")
                 appendLine("================================")
-
-                if (peResult == null || !peResult.success) {
-                    appendLine("Falha ao analisar o EXE.")
-
-                    if (peResult != null) {
-                        appendLine(peResult.report)
-                    }
-                } else {
-                    for (name in found) {
-                        appendLine()
-                        appendLine(name)
-                        appendLine("--------------------------")
-
-                        val candidates = localByName[name].orEmpty()
-
-                        if (candidates.size != 1) {
-                            appendLine("Nome de DLL ambíguo.")
-                            continue
-                        }
-
-                        val pe = candidates.first().pe
-
-                        if (pe == null) {
-                            appendLine("Não foi possível ler a DLL.")
-                            continue
-                        }
-
-                        val required = exeFunctions[name]
-                            .orEmpty()
-                            .flatMap { it.functions }
-
-                        var matched = 0
-                        var forwarded = 0
-                        val missing = mutableListOf<String>()
-
-                        for (function in required) {
-                            val symbolName = function.name
-                            val ordinal = function.ordinal
-
-                            val exists = when {
-                                symbolName != null ->
-                                    symbolName in pe.exports.names
-
-                                ordinal != null ->
-                                    ordinal in pe.exports.ordinals
-
-                                else -> false
-                            }
-
-                            if (!exists) {
-                                missing.add(
-                                    symbolName ?: "Ordinal: $ordinal"
-                                )
-                                continue
-                            }
-
-                            matched++
-
-                            val forward = when {
-                                symbolName != null ->
-                                    pe.exports.forwardedNames[symbolName]
-
-                                ordinal != null ->
-                                    pe.exports.forwardedOrdinals[ordinal]
-
-                                else -> null
-                            }
-
-                            if (forward != null) {
-                                forwarded++
-                                appendLine(
-                                    "Encaminhada: " +
-                                        "${symbolName ?: ordinal} -> $forward"
-                                )
-                            }
-                        }
-
-                        appendLine("Arquitetura: ${pe.architecture}")
-                        appendLine("Importadas: ${required.size}")
-                        appendLine("Encontradas: $matched")
-                        appendLine("Não encontradas: ${missing.size}")
-                        appendLine("Encaminhadas: $forwarded")
-
-                        for (symbol in missing) {
-                            appendLine("  Faltando: $symbol")
-                        }
-                    }
-                }
+                append(directReport)
 
                 appendLine()
                 appendLine("DEPENDÊNCIAS ENTRE DLLs")
@@ -950,23 +1033,30 @@ object GameLibraryInspector {
                 append(dependencyReport)
 
                 appendLine()
-                appendLine("RESUMO DAS DEPENDÊNCIAS ENTRE DLLs")
+                appendLine("RESUMO — ETAPA 7")
                 appendLine("================================")
-                appendLine("Relações com DLL local: $localEdges")
-                appendLine("Possíveis componentes Windows: $windowsEdges")
-                appendLine("Ausentes não classificadas: $unknownEdges")
-                appendLine("Símbolos locais encontrados: $matchedSymbols")
-                appendLine("Símbolos locais ausentes: $missingSymbols")
-                appendLine("Símbolos encaminhados usados: $forwardedSymbols")
-                appendLine("DLLs com erro: $failedLibraries")
+                appendLine("Relações com DLL local: ${stats.local}")
+                appendLine("Ausentes Windows: ${stats.windows}")
+                appendLine("Ausentes runtime: ${stats.runtime}")
+                appendLine("Ausentes não classificadas: ${stats.unknown}")
+                appendLine("Símbolos resolvidos: ${stats.matched}")
+                appendLine("Símbolos ausentes: ${stats.missing}")
+                appendLine("Símbolos pendentes: ${stats.pending}")
+                appendLine("Símbolos encaminhados: ${stats.forwarded}")
+                appendLine("Nomes incomuns: ${stats.unusual}")
+                appendLine(
+                    "Avisos de arquitetura: ${stats.architectureWarnings}"
+                )
+                appendLine("DLLs com erro: ${stats.readErrors}")
 
                 appendLine()
                 appendLine("OBSERVAÇÕES")
                 appendLine("--------------------------")
                 appendLine("Busca limitada à raiz selecionada.")
-                appendLine("Classificação Windows é uma estimativa.")
-                appendLine("Encaminhamentos são identificados, não resolvidos.")
-                appendLine("Importações dinâmicas e atrasadas não são analisadas.")
+                appendLine("Classificação de bibliotecas é estimativa.")
+                appendLine("Contagens de símbolos incluem EXE e DLLs.")
+                appendLine("Encaminhamentos são verificados na raiz.")
+                appendLine("Importações dinâmicas e atrasadas não analisadas.")
                 appendLine("Símbolos presentes não garantem compatibilidade.")
                 appendLine("Nenhum arquivo original foi modificado.")
                 appendLine("Nenhum executável ou DLL foi executado.")
