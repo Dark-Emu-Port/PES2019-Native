@@ -154,6 +154,8 @@ class MainActivity : Activity() {
     }
 
     private fun selectFolder() {
+        if (analyzing) return
+
         val intent = Intent(
             Intent.ACTION_OPEN_DOCUMENT_TREE
         ).apply {
@@ -224,6 +226,10 @@ class MainActivity : Activity() {
 
         button("Analisar executável PE") {
             showExecutableSelection()
+        }
+
+        button("Comparar executáveis") {
+            compareExecutables()
         }
 
         button("Configurações gráficas") {
@@ -328,6 +334,33 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun startLoading(
+        title: String,
+        description: String
+    ) {
+        analyzing = true
+
+        loadingDialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(description)
+            .setCancelable(false)
+            .create()
+
+        loadingDialog?.show()
+    }
+
+    private fun finishLoading(): Boolean {
+        analyzing = false
+
+        if (destroyed || isFinishing || isDestroyed) {
+            return false
+        }
+
+        loadingDialog?.dismiss()
+        loadingDialog = null
+        return true
+    }
+
     private fun analyzeExecutable(fileName: String) {
         if (analyzing) return
 
@@ -338,19 +371,12 @@ class MainActivity : Activity() {
             return
         }
 
-        analyzing = true
-
-        loadingDialog = AlertDialog.Builder(this)
-            .setTitle("Analisando executável")
-            .setMessage(
-                "Arquivo: $fileName\n\n" +
-                "Lendo cabeçalhos PE, seções e importações.\n\n" +
-                "Aguarde a conclusão da análise."
-            )
-            .setCancelable(false)
-            .create()
-
-        loadingDialog?.show()
+        startLoading(
+            "Analisando executável",
+            "Arquivo: $fileName\n\n" +
+            "Lendo cabeçalhos PE, seções e importações.\n\n" +
+            "Aguarde a conclusão da análise."
+        )
 
         val appContext = applicationContext
 
@@ -370,14 +396,7 @@ class MainActivity : Activity() {
             }
 
             runOnUiThread {
-                analyzing = false
-
-                if (destroyed || isFinishing || isDestroyed) {
-                    return@runOnUiThread
-                }
-
-                loadingDialog?.dismiss()
-                loadingDialog = null
+                if (!finishLoading()) return@runOnUiThread
 
                 val title = if (result.success) {
                     "Análise PE concluída"
@@ -388,6 +407,59 @@ class MainActivity : Activity() {
                 showReport(
                     title = title,
                     report = result.report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    private fun compareExecutables() {
+        if (analyzing) return
+
+        val uri = folderUri()
+
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        startLoading(
+            "Comparando executáveis",
+            "Arquivos:\n" +
+            "PES2019.exe\n" +
+            "PES2019_original.exe\n\n" +
+            "Calculando SHA-256 e comparando " +
+            "seções e importações.\n\n" +
+            "Aguarde a conclusão."
+        )
+
+        val appContext = applicationContext
+
+        Thread {
+            val report = try {
+                ExeComparator.compare(
+                    context = appContext,
+                    treeUri = uri
+                )
+            } catch (e: Exception) {
+                "ERRO NA COMPARAÇÃO\n" +
+                (e.message ?: "Erro desconhecido.")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val title = if (
+                    report.startsWith("ERRO NA COMPARAÇÃO")
+                ) {
+                    "Erro na comparação"
+                } else {
+                    "Comparação dos executáveis"
+                }
+
+                showReport(
+                    title = title,
+                    report = report,
                     allowFolderChange = false
                 )
             }
