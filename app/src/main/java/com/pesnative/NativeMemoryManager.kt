@@ -8,14 +8,49 @@ object NativeMemoryManager {
         val allocatedMegabytes: Double
     )
 
+    private val managedAddresses = mutableListOf<Long>()
+
+    @Synchronized
     fun allocate(size: Long): Long {
-        return NativeRuntime.allocate(size)
+        if (!NativeRuntime.isLoaded() || size <= 0L) {
+            return 0L
+        }
+
+        val address = NativeRuntime.allocate(size)
+
+        if (address != 0L) {
+            managedAddresses.add(address)
+        }
+
+        return address
     }
 
+    @Synchronized
     fun free(address: Long): Boolean {
-        return NativeRuntime.free(address)
+        if (address == 0L) return false
+
+        if (!managedAddresses.contains(address)) {
+            return false
+        }
+
+        val released = NativeRuntime.free(address)
+
+        if (released) {
+            managedAddresses.remove(address)
+        }
+
+        return released
     }
 
+    @Synchronized
+    fun freeLast(): Boolean {
+        val address = managedAddresses.lastOrNull()
+            ?: return false
+
+        return free(address)
+    }
+
+    @Synchronized
     fun getInfo(): MemoryInfo {
         val bytes = NativeRuntime.getAllocatedBytes()
 
@@ -26,8 +61,18 @@ object NativeMemoryManager {
         )
     }
 
+    @Synchronized
     fun releaseAll(): Int {
-        return NativeRuntime.freeAll()
+        val released = NativeRuntime.freeAll()
+
+        managedAddresses.clear()
+
+        return released
+    }
+
+    @Synchronized
+    fun getManagedCount(): Int {
+        return managedAddresses.size
     }
 
     fun isAvailable(): Boolean {
