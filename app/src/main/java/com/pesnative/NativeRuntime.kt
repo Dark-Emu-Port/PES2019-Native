@@ -32,6 +32,13 @@ object NativeRuntime {
     private external fun nativeGetAllocationCount(): Int
     private external fun nativeFreeAll(): Int
 
+    // THREADS NATIVAS
+
+    private external fun nativeStartWorker(): Boolean
+    private external fun nativeStopWorker(): Boolean
+    private external fun nativeIsWorkerRunning(): Boolean
+    private external fun nativeGetWorkerIterations(): Long
+
     @Synchronized
     fun initialize(): RuntimeInfo {
         if (state == RuntimeState.LOADED) return getInfo()
@@ -48,13 +55,11 @@ object NativeRuntime {
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
             errorMessage = e.message ?: "Erro ao carregar biblioteca."
-
             getInfo()
 
         } catch (e: SecurityException) {
             state = RuntimeState.ERROR
             errorMessage = e.message ?: "Permissão negada."
-
             getInfo()
         }
     }
@@ -103,12 +108,11 @@ object NativeRuntime {
     }
 
     // ======================================
-    // GERENCIADOR DE MEMÓRIA NATIVA
+    // GERENCIADOR DE MEMÓRIA
     // ======================================
 
     fun allocate(size: Long): Long {
-        if (!isLoaded()) return 0L
-        if (size <= 0L) return 0L
+        if (!isLoaded() || size <= 0L) return 0L
 
         return try {
             nativeAllocate(size)
@@ -154,6 +158,50 @@ object NativeRuntime {
             nativeFreeAll()
         } catch (e: UnsatisfiedLinkError) {
             0
+        }
+    }
+
+    // ======================================
+    // GERENCIADOR DE THREADS NATIVAS
+    // ======================================
+
+    fun startWorker(): Boolean {
+        if (!isLoaded()) return false
+
+        return try {
+            nativeStartWorker()
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    fun stopWorker(): Boolean {
+        if (!isLoaded()) return false
+
+        return try {
+            nativeStopWorker()
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    fun isWorkerRunning(): Boolean {
+        if (!isLoaded()) return false
+
+        return try {
+            nativeIsWorkerRunning()
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    fun getWorkerIterations(): Long {
+        if (!isLoaded()) return 0L
+
+        return try {
+            nativeGetWorkerIterations()
+        } catch (e: UnsatisfiedLinkError) {
+            0L
         }
     }
 
