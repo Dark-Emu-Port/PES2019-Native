@@ -1349,6 +1349,20 @@ object GameLibraryInspector {
                 }
             }
 
+            /*
+             * ETAPA 11:
+             * Integra as funções identificadas na UCRTBASE
+             * com o analisador e o registro central.
+             *
+             * As categorias e ocorrências são enviadas ao
+             * UcrtBaseAnalyzer para cadastro e planejamento.
+             */
+            val ucrtAnalysis = UcrtBaseAnalyzer.analyze(
+                runtimeFunctionsByCategory.mapValues {
+                    (_, functions) -> functions.toMap()
+                }
+            )
+
             val totalRuntimeOccurrences =
                 runtimeFunctionsByCategory.values.sumOf {
                     functions -> functions.values.sum()
@@ -1376,7 +1390,7 @@ object GameLibraryInspector {
                 .take(20)
 
             val report = buildString {
-                appendLine("RELATÓRIO PES 2019 — ETAPA 10")
+                appendLine("RELATÓRIO PES 2019 — ETAPA 11")
                 appendLine("================================")
                 appendLine()
 
@@ -1443,7 +1457,7 @@ object GameLibraryInspector {
                 append(dependencyReport)
 
                 appendLine()
-                appendLine("RESUMO — ETAPA 10")
+                appendLine("RESUMO — ETAPA 11")
                 appendLine("================================")
 
                 appendLine("Relações com DLL local: ${stats.local}")
@@ -1555,6 +1569,79 @@ object GameLibraryInspector {
                     "Funções no ranking: ${topFunctions.size}"
                 )
 
+                /*
+                 * ETAPA 11:
+                 * Estatísticas do registro central UCRTBASE.
+                 */
+                appendLine()
+                appendLine("REGISTRO DE FUNÇÕES — ETAPA 11")
+                appendLine("--------------------------")
+
+                appendLine(
+                    "Ocorrências analisadas: " +
+                        "${ucrtAnalysis.totalOccurrences}"
+                )
+
+                appendLine(
+                    "Funções únicas no registro: " +
+                        "${ucrtAnalysis.uniqueFunctions}"
+                )
+
+                appendLine(
+                    "Novas funções cadastradas: " +
+                        "${ucrtAnalysis.registeredFunctions}"
+                )
+
+                appendLine()
+                appendLine("PRIORIDADES DE IMPLEMENTAÇÃO")
+                appendLine("--------------------------")
+
+                if (ucrtAnalysis.priorities.isEmpty()) {
+                    appendLine("Nenhuma prioridade identificada.")
+                } else {
+                    for (
+                        (priority, count)
+                        in ucrtAnalysis.priorities
+                    ) {
+                        appendLine("$priority: $count")
+                    }
+                }
+
+                val registryStats =
+                    UcrtBaseRegistry.statistics()
+
+                appendLine()
+                appendLine("ESTADO DO REGISTRO")
+                appendLine("--------------------------")
+
+                appendLine(
+                    "Total cadastrado: ${registryStats["total"] ?: 0}"
+                )
+
+                appendLine(
+                    "Identificadas: ${registryStats["identified"] ?: 0}"
+                )
+
+                appendLine(
+                    "Planejadas: ${registryStats["planned"] ?: 0}"
+                )
+
+                appendLine(
+                    "Implementadas: ${registryStats["implemented"] ?: 0}"
+                )
+
+                appendLine(
+                    "Não suportadas: ${registryStats["unsupported"] ?: 0}"
+                )
+
+                appendLine(
+                    "Prioridade crítica: ${registryStats["critical"] ?: 0}"
+                )
+
+                appendLine(
+                    "Prioridade alta: ${registryStats["high"] ?: 0}"
+                )
+
                 appendLine()
                 appendLine("OBSERVAÇÕES")
                 appendLine("--------------------------")
@@ -1592,7 +1679,19 @@ object GameLibraryInspector {
                 )
 
                 appendLine(
+                    "Prioridades são estimativas iniciais de planejamento."
+                )
+
+                appendLine(
+                    "Dependências registradas ainda precisam ser validadas."
+                )
+
+                appendLine(
                     "Nenhuma função UCRT foi implementada nesta etapa."
+                )
+
+                appendLine(
+                    "O registro UCRTBASE permanece em memória."
                 )
 
                 appendLine("Nenhum arquivo original foi modificado.")
