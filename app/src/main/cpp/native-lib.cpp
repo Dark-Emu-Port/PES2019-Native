@@ -2,9 +2,10 @@
 #include <cstdlib>
 #include <cstddef>
 #include <cstring>
+#include <cstdio>
 
 // ==========================================
-// FUNÇÕES DE MEMÓRIA NATIVAS
+// FUNCOES DE MEMORIA NATIVAS
 // ==========================================
 
 extern "C" {
@@ -32,7 +33,7 @@ void pes_free(void* memory) {
 }
 
 // ==========================================
-// INFORMAÇÕES DA BIBLIOTECA
+// INFORMACOES DA BIBLIOTECA
 // ==========================================
 
 extern "C"
@@ -53,21 +54,17 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
     architecture = "x86";
 #endif
 
-    const char* info =
-        "PES2019 Native Runtime\n"
-        "Plataforma: Android\n"
-        "Arquitetura: ";
-
     char result[256];
 
     std::snprintf(
         result,
         sizeof(result),
-        "%s%s\n"
+        "PES2019 Native Runtime\n"
+        "Plataforma: Android\n"
+        "Arquitetura: %s\n"
         "Biblioteca: libpesnative.so\n"
         "JNI: Ativo\n"
         "Memoria nativa: Disponivel",
-        info,
         architecture
     );
 
@@ -75,7 +72,7 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
 }
 
 // ==========================================
-// TESTE DE MEMÓRIA
+// TESTE DE MEMORIA
 // ==========================================
 
 extern "C"
@@ -114,7 +111,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
         return JNI_FALSE;
     }
 
-    // Verifica inicialização com zeros
+    // Verifica se a memoria foi inicializada com zeros
     bool valid = true;
 
     for (int i = 0; i < 16; i++) {
@@ -124,7 +121,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
         }
     }
 
-    // Libera as alocações
+    // Libera memoria
     pes_free(zeroMemory);
     pes_free(resized);
 
@@ -132,7 +129,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
 }
 
 // ==========================================
-// INICIALIZAÇÃO JNI
+// INICIALIZACAO JNI
 // ==========================================
 
 JNIEXPORT jint JNICALL
