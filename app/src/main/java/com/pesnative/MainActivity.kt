@@ -1,8 +1,10 @@
 package com.pesnative
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Bundle
 import android.graphics.Color
+import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -13,30 +15,35 @@ class MainActivity : Activity() {
         getSharedPreferences("pes_settings", MODE_PRIVATE)
     }
 
-    private val background = Color.rgb(15, 20, 32)
-    private val accent = Color.rgb(38, 104, 230)
+    private val backgroundColor = Color.rgb(15, 20, 32)
+    private val accentColor = Color.rgb(38, 104, 230)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showHome()
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
     private fun newPage(): LinearLayout {
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+            setBackgroundColor(backgroundColor)
             setPadding(dp(24), dp(16), dp(24), dp(16))
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(backgroundColor)
+            isFillViewport = true
+        }
+
         scroll.addView(page)
         setContentView(scroll)
+
         return page
     }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
 
     private fun heading(
         page: LinearLayout,
@@ -61,19 +68,21 @@ class MainActivity : Activity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             backgroundTintList =
-                android.content.res.ColorStateList.valueOf(accent)
+                ColorStateList.valueOf(accentColor)
             setOnClickListener { action() }
         }
+
         page.addView(btn)
     }
 
     private fun showHome() {
         val page = newPage()
+
         heading(page, "PES 2019 Native", 32f)
         heading(page, "Launcher Android • v0.1.0", 16f)
 
         button(page, "Iniciar jogo") {
-            android.app.AlertDialog.Builder(this)
+            AlertDialog.Builder(this)
                 .setTitle("Runtime indisponível")
                 .setMessage(
                     "O motor de execução do jogo ainda não foi integrado."
@@ -104,31 +113,45 @@ class MainActivity : Activity() {
     ) {
         heading(page, label, 16f)
 
-        val spinner = Spinner(this)
+        val spinner = Spinner(this).apply {
+            setPopupBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(
+                    Color.WHITE
+                )
+            )
+        }
+
         val adapter = ArrayAdapter(
             this,
             android.R.layout.simple_spinner_item,
             options
         )
+
         adapter.setDropDownViewResource(
             android.R.layout.simple_spinner_dropdown_item
         )
+
         spinner.adapter = adapter
+
         spinner.setSelection(
             prefs.getInt(key, defaultIndex)
                 .coerceIn(options.indices)
         )
+
         page.addView(spinner)
 
         spinner.onItemSelectedListener =
             object : AdapterView.OnItemSelectedListener {
+
                 override fun onItemSelected(
                     parent: AdapterView<*>?,
                     view: View?,
                     position: Int,
                     id: Long
                 ) {
-                    prefs.edit().putInt(key, position).apply()
+                    prefs.edit()
+                        .putInt(key, position)
+                        .apply()
                 }
 
                 override fun onNothingSelected(
@@ -139,21 +162,31 @@ class MainActivity : Activity() {
 
     private fun showGraphics() {
         val page = newPage()
+
         heading(page, "Gráficos e desempenho")
 
         choice(
-            page, "Resolução", "resolution",
-            listOf("720p", "900p", "1080p"), 0
+            page,
+            "Resolução",
+            "resolution",
+            listOf("720p", "900p", "1080p"),
+            0
         )
 
         choice(
-            page, "Qualidade gráfica", "quality",
-            listOf("Baixa", "Média", "Alta"), 1
+            page,
+            "Qualidade gráfica",
+            "quality",
+            listOf("Baixa", "Média", "Alta"),
+            1
         )
 
         choice(
-            page, "Limite de FPS", "fps",
-            listOf("30 FPS", "45 FPS", "60 FPS"), 0
+            page,
+            "Limite de FPS",
+            "fps",
+            listOf("30 FPS", "45 FPS", "60 FPS"),
+            0
         )
 
         button(page, "Voltar") {
@@ -163,11 +196,15 @@ class MainActivity : Activity() {
 
     private fun showControls() {
         val page = newPage()
+
         heading(page, "Controles")
 
         choice(
-            page, "Modo de controle", "control_mode",
-            listOf("Virtual", "Gamepad", "Automático"), 2
+            page,
+            "Modo de controle",
+            "control_mode",
+            listOf("Virtual", "Gamepad", "Automático"),
+            2
         )
 
         heading(page, "Opacidade dos botões virtuais", 16f)
@@ -176,10 +213,12 @@ class MainActivity : Activity() {
             max = 100
             progress = prefs.getInt("opacity", 70)
         }
+
         page.addView(opacity)
 
         opacity.setOnSeekBarChangeListener(
             object : SeekBar.OnSeekBarChangeListener {
+
                 override fun onProgressChanged(
                     seekBar: SeekBar?,
                     progress: Int,
