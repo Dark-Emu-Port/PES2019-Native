@@ -232,6 +232,10 @@ class MainActivity : Activity() {
             compareExecutables()
         }
 
+        button("Mapa de dependências") {
+            showDependencyMap()
+        }
+
         button("Configurações gráficas") {
             showGraphics()
         }
@@ -407,6 +411,71 @@ class MainActivity : Activity() {
                 showReport(
                     title = title,
                     report = result.report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    private fun showDependencyMap() {
+        if (analyzing) return
+
+        val uri = folderUri()
+
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+
+        startLoading(
+            "Mapa de dependências",
+            "Arquivo: PES2019.exe\n\n" +
+            "Lendo importações e classificando DLLs.\n\n" +
+            "Aguarde a conclusão."
+        )
+
+        val appContext = applicationContext
+
+        Thread {
+            val result = try {
+                val analysis = PeAnalyzer.analyzeGame(
+                    context = appContext,
+                    treeUri = uri,
+                    fileName = "PES2019.exe"
+                )
+
+                if (analysis.success) {
+                    val report = buildString {
+                        appendLine("Arquivo: PES2019.exe")
+                        appendLine()
+                        append(
+                            DependencyClassifier.buildReport(
+                                analysis.imports
+                            )
+                        )
+                    }
+
+                    true to report
+                } else {
+                    false to analysis.report
+                }
+            } catch (e: Exception) {
+                false to (
+                    "Erro ao gerar mapa de dependências:\n" +
+                    (e.message ?: "Erro desconhecido.")
+                )
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = if (result.first) {
+                        "Mapa de dependências"
+                    } else {
+                        "Erro no mapa de dependências"
+                    },
+                    report = result.second,
                     allowFolderChange = false
                 )
             }
