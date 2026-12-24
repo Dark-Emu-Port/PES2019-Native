@@ -1,3 +1,4 @@
+
 package com.pesnative
 
 import android.content.Context
@@ -61,7 +62,9 @@ object GameLibraryInspector {
     private data class Resolution(
         val status: String,
         val detail: String,
-        val forwarded: Boolean = false
+        val forwarded: Boolean = false,
+        val reason: String = "",
+        val targetDll: String = ""
     )
 
     private data class Stats(
@@ -548,17 +551,32 @@ object GameLibraryInspector {
         var currentDll = normalize(dllName)
         var currentSymbol = symbol
         var forwarded = false
+
         val visited = mutableSetOf<String>()
         val chain = mutableListOf<String>()
+
+        fun result(
+            status: String,
+            reason: String,
+            suffix: String = ""
+        ): Resolution = Resolution(
+            status = status,
+            detail = (chain + listOf(suffix).filter {
+                it.isNotEmpty()
+            }).joinToString(" -> "),
+            forwarded = forwarded,
+            reason = reason,
+            targetDll = currentDll
+        )
 
         repeat(32) {
             val key = "$currentDll!${currentSymbol.display()}"
 
             if (!visited.add(key)) {
-                return Resolution(
+                return result(
                     "PENDENTE",
-                    (chain + "Ciclo: $key").joinToString(" -> "),
-                    forwarded
+                    "CICLO",
+                    "Ciclo: $key"
                 )
             }
 
@@ -567,29 +585,28 @@ object GameLibraryInspector {
             val candidates = localByName[currentDll].orEmpty()
 
             if (candidates.isEmpty()) {
-                return Resolution(
+                val type = classify(currentDll)
+
+                return result(
                     "PENDENTE",
-                    chain.joinToString(" -> ") +
-                        " [ausente: ${classify(currentDll)}]",
-                    forwarded
+                    "AUSENTE_$type",
+                    "Ausente na raiz: $type"
                 )
             }
 
             if (candidates.size != 1) {
-                return Resolution(
+                return result(
                     "PENDENTE",
-                    chain.joinToString(" -> ") +
-                        " [nome ambíguo]",
-                    forwarded
+                    "NOME_AMBIGUO",
+                    "Nome ambíguo"
                 )
             }
 
             val pe = candidates.first().pe
-                ?: return Resolution(
+                ?: return result(
                     "PENDENTE",
-                    chain.joinToString(" -> ") +
-                        " [DLL não analisável]",
-                    forwarded
+                    "ERRO_LEITURA",
+                    "DLL não analisável"
                 )
 
             val exports = pe.exports
@@ -605,10 +622,9 @@ object GameLibraryInspector {
             }
 
             if (!exists) {
-                return Resolution(
+                return result(
                     "AUSENTE",
-                    chain.joinToString(" -> "),
-                    forwarded
+                    "SIMBOLO_AUSENTE"
                 )
             }
 
@@ -623,10 +639,9 @@ object GameLibraryInspector {
             }
 
             if (target == null) {
-                return Resolution(
+                return result(
                     "OK",
-                    chain.joinToString(" -> "),
-                    forwarded
+                    "RESOLVIDO"
                 )
             }
 
@@ -638,11 +653,10 @@ object GameLibraryInspector {
                 separator <= 0 ||
                 separator >= target.length - 1
             ) {
-                return Resolution(
+                return result(
                     "PENDENTE",
-                    chain.joinToString(" -> ") +
-                        " -> $target [formato não reconhecido]",
-                    true
+                    "ENCAMINHAMENTO_INVALIDO",
+                    "Formato não reconhecido: $target"
                 )
             }
 
@@ -661,11 +675,10 @@ object GameLibraryInspector {
                 val ordinal = targetSymbol.drop(1).toLongOrNull()
 
                 if (ordinal == null || ordinal !in 0..65535) {
-                    return Resolution(
+                    return result(
                         "PENDENTE",
-                        chain.joinToString(" -> ") +
-                            " -> $target [ordinal inválido]",
-                        true
+                        "ORDINAL_INVALIDO",
+                        "Ordinal inválido: $target"
                     )
                 }
 
@@ -675,11 +688,10 @@ object GameLibraryInspector {
             }
         }
 
-        return Resolution(
+        return result(
             "PENDENTE",
-            chain.joinToString(" -> ") +
-                " [limite de encaminhamentos]",
-            forwarded
+            "LIMITE_ENCAMINHAMENTOS",
+            "Limite de encaminhamentos"
         )
     }
 
@@ -708,7 +720,8 @@ object GameLibraryInspector {
             val cursor = resolver.query(
                 childrenUri, projection, null, null, null
             ) ?: return InspectionResult(
-                false, "Não foi possível listar a pasta."
+                false,
+                "Não foi possível listar a pasta."
             )
 
             cursor.use {
@@ -728,7 +741,8 @@ object GameLibraryInspector {
 
                     val uri =
                         DocumentsContract.buildDocumentUriUsingTree(
-                            treeUri, it.getString(idIndex)
+                            treeUri,
+                            it.getString(idIndex)
                         )
 
                     libraries.add(
@@ -788,11 +802,29 @@ object GameLibraryInspector {
                 ?.groupBy { normalize(it.name) }
                 .orEmpty()
 
+            val pendingByReason = sortedMapOf<String, Int>()
+            val pendingByDll = sortedMapOf<String, Int>()
+
             fun countResolution(result: Resolution) {
                 when (result.status) {
                     "OK" -> stats.matched++
                     "AUSENTE" -> stats.missing++
-                    else -> stats.pending++
+
+                    else -> {
+                        stats.pending++
+
+                        val reason = result.reason.ifEmpty {
+                            "NAO_CLASSIFICADO"
+                        }
+
+                        pendingByReason[reason] =
+                            (pendingByReason[reason] ?: 0) + 1
+
+                        if (result.targetDll.isNotEmpty()) {
+                            pendingByDll[result.targetDll] =
+                                (pendingByDll[result.targetDll] ?: 0) + 1
+                        }
+                    }
                 }
 
                 if (result.forwarded) stats.forwarded++
@@ -801,6 +833,7 @@ object GameLibraryInspector {
             val directReport = buildString {
                 if (peResult == null || !peResult.success) {
                     appendLine("Falha ao analisar o EXE.")
+
                     if (peResult != null) {
                         appendLine(peResult.report)
                     }
@@ -895,6 +928,7 @@ object GameLibraryInspector {
 
                         if (!depName.endsWith(".dll")) {
                             stats.unusual++
+
                             appendLine(
                                 "    AVISO: nome de dependência incomum"
                             )
@@ -934,6 +968,7 @@ object GameLibraryInspector {
 
                         if (target.architecture != pe.architecture) {
                             stats.architectureWarnings++
+
                             appendLine(
                                 "    AVISO: arquiteturas diferentes"
                             )
@@ -946,7 +981,9 @@ object GameLibraryInspector {
 
                         for (symbol in dep.functions) {
                             val result = resolveSymbol(
-                                depName, symbol, localByName
+                                depName,
+                                symbol,
+                                localByName
                             )
 
                             countResolution(result)
@@ -978,9 +1015,10 @@ object GameLibraryInspector {
             }
 
             val report = buildString {
-                appendLine("RELATÓRIO PES 2019 — ETAPA 7")
+                appendLine("RELATÓRIO PES 2019 — ETAPA 8")
                 appendLine("================================")
                 appendLine()
+
                 appendLine("DLLs na raiz: ${libraries.size}")
                 appendLine(
                     "Importações distintas do EXE: ${exeImports.size}"
@@ -999,6 +1037,7 @@ object GameLibraryInspector {
 
                     appendLine(lib.name)
                     appendLine("  Arquitetura: ${lib.architecture}")
+
                     appendLine(
                         if (direct) {
                             "  Estado: IMPORTADA PELO EXE"
@@ -1016,7 +1055,9 @@ object GameLibraryInspector {
                 appendLine("IMPORTAÇÕES DO EXE AUSENTES NA RAIZ")
                 appendLine("--------------------------")
 
-                if (absent.isEmpty()) appendLine("Nenhuma.")
+                if (absent.isEmpty()) {
+                    appendLine("Nenhuma.")
+                }
 
                 for (name in absent) {
                     appendLine("$name — ${classify(name)}")
@@ -1033,8 +1074,9 @@ object GameLibraryInspector {
                 append(dependencyReport)
 
                 appendLine()
-                appendLine("RESUMO — ETAPA 7")
+                appendLine("RESUMO — ETAPA 8")
                 appendLine("================================")
+
                 appendLine("Relações com DLL local: ${stats.local}")
                 appendLine("Ausentes Windows: ${stats.windows}")
                 appendLine("Ausentes runtime: ${stats.runtime}")
@@ -1044,10 +1086,36 @@ object GameLibraryInspector {
                 appendLine("Símbolos pendentes: ${stats.pending}")
                 appendLine("Símbolos encaminhados: ${stats.forwarded}")
                 appendLine("Nomes incomuns: ${stats.unusual}")
+
                 appendLine(
                     "Avisos de arquitetura: ${stats.architectureWarnings}"
                 )
+
                 appendLine("DLLs com erro: ${stats.readErrors}")
+
+                appendLine()
+                appendLine("PENDÊNCIAS POR MOTIVO")
+                appendLine("--------------------------")
+
+                if (pendingByReason.isEmpty()) {
+                    appendLine("Nenhuma.")
+                } else {
+                    for ((reason, count) in pendingByReason) {
+                        appendLine("$reason: $count")
+                    }
+                }
+
+                appendLine()
+                appendLine("PENDÊNCIAS POR DLL DE DESTINO")
+                appendLine("--------------------------")
+
+                if (pendingByDll.isEmpty()) {
+                    appendLine("Nenhuma.")
+                } else {
+                    for ((dll, count) in pendingByDll) {
+                        appendLine("$dll: $count")
+                    }
+                }
 
                 appendLine()
                 appendLine("OBSERVAÇÕES")
@@ -1064,6 +1132,7 @@ object GameLibraryInspector {
             }
 
             InspectionResult(true, report)
+
         } catch (e: Exception) {
             InspectionResult(
                 false,
