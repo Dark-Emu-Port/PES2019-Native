@@ -341,6 +341,10 @@ class MainActivity : Activity() {
             testPeImageMapping()
         }
 
+        button("Diagnóstico do cabeçalho PE") {
+            testPeRelocationHeader()
+        }
+
         button("Teste de relocações PE") {
             testPeRelocations()
         }
@@ -5708,6 +5712,30 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun testPeRelocationHeader() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Cabeçalho PE", "Lendo o cabeçalho de PES2019.exe.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeRelocationHeaderTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro no diagnóstico do cabeçalho: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Cabeçalho PE analisado" else "Resultado do cabeçalho PE",
+                    result.second, false
+                )
+            }
+        }.start()
+    }
+
     private fun testPeRelocations() {
         if (analyzing) return
         val uri = folderUri()
@@ -5715,7 +5743,7 @@ class MainActivity : Activity() {
             showFolderSetup()
             return
         }
-        startLoading("Relocações PE", "Verificando o diretório de relocações de PES2019.exe.\\nAguarde a conclusão.")
+        startLoading("Relocações PE", "Verificando a tabela de relocações de PES2019.exe.")
         val ctx = applicationContext
         Thread {
             val result = try {
