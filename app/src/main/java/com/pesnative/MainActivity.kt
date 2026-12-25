@@ -341,6 +341,10 @@ class MainActivity : Activity() {
             testPeImageMapping()
         }
 
+        button("Teste de relocações PE") {
+            testPeRelocations()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -5698,6 +5702,30 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (finishLoading()) showReport(
                     if (result.first) "Mapeamento PE aprovado" else "Resultado do mapeamento PE",
+                    result.second, false
+                )
+            }
+        }.start()
+    }
+
+    private fun testPeRelocations() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Relocações PE", "Verificando o diretório de relocações de PES2019.exe.\\nAguarde a conclusão.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeRelocationTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro no teste de relocações: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Relocações PE aprovadas" else "Resultado das relocações PE",
                     result.second, false
                 )
             }
