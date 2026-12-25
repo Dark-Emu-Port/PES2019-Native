@@ -309,6 +309,10 @@ class MainActivity : Activity() {
             testNativeRealConcurrency()
         }
 
+        button("Teste de desempenho (1 / 2 / 4 / 8 workers)") {
+            testNativeScalability()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -4477,6 +4481,356 @@ class MainActivity : Activity() {
                     } else {
                         "Comparação dos executáveis"
                     },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE DESEMPENHO E ESCALABILIDADE
+    // ==========================================
+
+    private fun testNativeScalability() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de desempenho e escalabilidade",
+            "Comparando 1, 2, 4 e 8 workers com a mesma carga de trabalho.\n\n" +
+            "Cada rodada executará 16 tarefas de 100 milhões de iterações. " +
+            "O teste pode levar alguns minutos."
+        )
+
+        Thread {
+            data class BenchmarkResult(
+                val workers: Int,
+                val created: Int,
+                val tasksCompleted: Int,
+                val peakRunning: Int,
+                val wrongResults: Int,
+                val elapsedMs: Long,
+                val shutdownOk: Boolean,
+                val workersRemaining: Int,
+                val pendingRemaining: Int,
+                val recordsRemoved: Int,
+                val tasksRemaining: Int
+            )
+
+            val workerConfigurations = listOf(1, 2, 4, 8)
+            val taskCount = 16
+            val taskLimit = 100_000_000L
+            val expected = taskLimit * (taskLimit + 1L) / 2L
+            val results = mutableListOf<BenchmarkResult>()
+
+            var error: String? = null
+            var ownsResources = false
+            var totalElapsedMs = 0L
+            val testStartedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                if (NativeRuntime.getNativeThreadCount() != 0 ||
+                    NativeRuntime.getTaskCount() != 0
+                ) {
+                    throw IllegalStateException(
+                        "O runtime não está vazio. Encerre os workers e " +
+                        "limpe as tarefas antes de executar o benchmark."
+                    )
+                }
+
+                ownsResources = true
+
+                for (workerCount in workerConfigurations) {
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido.")
+                    }
+
+                    val workerIds = mutableListOf<Int>()
+                    val taskIds = mutableListOf<Int>()
+                    var peakRunning = 0
+                    var completedTasks = 0
+                    var wrongResults = 0
+                    var elapsedMs = -1L
+                    var shutdownOk = false
+                    var workersRemaining = -1
+                    var pendingRemaining = -1
+                    var recordsRemoved = -1
+                    var tasksRemaining = -1
+
+                    repeat(workerCount) { index ->
+                        if (destroyed) {
+                            throw IllegalStateException("Teste interrompido.")
+                        }
+
+                        val id = NativeRuntime.createNativeThread()
+                        if (id <= 0) {
+                            throw IllegalStateException(
+                                "Falha ao criar worker ${index + 1} na rodada de $workerCount workers."
+                            )
+                        }
+                        workerIds.add(id)
+                    }
+
+                    if (workerIds.size != workerCount ||
+                        workerIds.distinct().size != workerCount
+                    ) {
+                        throw IllegalStateException(
+                            "IDs de workers inválidos na rodada de $workerCount workers."
+                        )
+                    }
+
+                    val startedAt = SystemClock.elapsedRealtime()
+
+                    repeat(taskCount) { index ->
+                        if (destroyed) {
+                            throw IllegalStateException("Teste interrompido.")
+                        }
+
+                        val id = NativeRuntime.enqueueSumTask(taskLimit)
+                        if (id <= 0) {
+                            throw IllegalStateException(
+                                "A fila recusou a tarefa ${index + 1} na rodada de $workerCount workers."
+                            )
+                        }
+                        taskIds.add(id)
+                    }
+
+                    val deadline = startedAt + 120_000L
+                    var allCompleted = false
+
+                    while (!destroyed &&
+                        SystemClock.elapsedRealtime() < deadline
+                    ) {
+                        var runningNow = 0
+                        var completedNow = 0
+
+                        for (id in taskIds) {
+                            when (NativeRuntime.getTaskState(id)) {
+                                NativeRuntime.TASK_RUNNING -> runningNow++
+                                NativeRuntime.TASK_COMPLETED -> completedNow++
+                                NativeRuntime.TASK_CANCELLED,
+                                NativeRuntime.TASK_NOT_FOUND -> {
+                                    throw IllegalStateException(
+                                        "Tarefa cancelada ou ausente na rodada de $workerCount workers."
+                                    )
+                                }
+                            }
+                        }
+
+                        if (runningNow > peakRunning) {
+                            peakRunning = runningNow
+                        }
+
+                        if (completedNow == taskCount) {
+                            allCompleted = true
+                            break
+                        }
+
+                        Thread.sleep(1)
+                    }
+
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido.")
+                    }
+
+                    if (!allCompleted) {
+                        throw IllegalStateException(
+                            "Tempo limite de 120 segundos na rodada de $workerCount workers."
+                        )
+                    }
+
+                    for (id in taskIds) {
+                        completedTasks++
+                        if (NativeRuntime.getTaskResult(id) != expected) {
+                            wrongResults++
+                        }
+                    }
+
+                    elapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    totalElapsedMs += elapsedMs
+
+                    shutdownOk = NativeRuntime.stopAllNativeThreads()
+                    workersRemaining = NativeRuntime.getNativeThreadCount()
+                    pendingRemaining = NativeRuntime.getPendingTaskCount()
+
+                    if (!shutdownOk || workersRemaining != 0 || pendingRemaining != 0) {
+                        throw IllegalStateException(
+                            "Falha ao encerrar/zerar o runtime na rodada de $workerCount workers."
+                        )
+                    }
+
+                    recordsRemoved = NativeRuntime.clearFinishedTasks()
+                    tasksRemaining = NativeRuntime.getTaskCount()
+
+                    if (completedTasks != taskCount || wrongResults != 0 ||
+                        recordsRemoved != taskCount || tasksRemaining != 0
+                    ) {
+                        throw IllegalStateException(
+                            "Validação ou limpeza falhou na rodada de $workerCount workers."
+                        )
+                    }
+
+                    results.add(
+                        BenchmarkResult(
+                            workers = workerCount,
+                            created = workerIds.size,
+                            tasksCompleted = completedTasks,
+                            peakRunning = peakRunning,
+                            wrongResults = wrongResults,
+                            elapsedMs = elapsedMs,
+                            shutdownOk = shutdownOk,
+                            workersRemaining = workersRemaining,
+                            pendingRemaining = pendingRemaining,
+                            recordsRemoved = recordsRemoved,
+                            tasksRemaining = tasksRemaining
+                        )
+                    )
+                }
+
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                if (ownsResources) {
+                    try {
+                        if (NativeRuntime.getNativeThreadCount() > 0) {
+                            NativeRuntime.stopAllNativeThreads()
+                        }
+                        if (NativeRuntime.getTaskCount() > 0) {
+                            NativeRuntime.clearFinishedTasks()
+                        }
+                    } catch (e: Exception) {
+                        error = error ?: "Falha na limpeza final: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?: "Falha JNI na limpeza final: ${e.message}"
+                    }
+                }
+            }
+
+            val baselineMs = results.firstOrNull()?.elapsedMs ?: 0L
+            val allRoundsValid = results.size == workerConfigurations.size &&
+                results.all {
+                    it.created == it.workers &&
+                    it.tasksCompleted == taskCount &&
+                    it.peakRunning in 1..it.workers &&
+                    it.wrongResults == 0 &&
+                    it.shutdownOk &&
+                    it.workersRemaining == 0 &&
+                    it.pendingRemaining == 0 &&
+                    it.recordsRemoved == taskCount &&
+                    it.tasksRemaining == 0 &&
+                    it.elapsedMs > 0L
+                }
+            val approved = error == null && allRoundsValid
+            val totalTime = SystemClock.elapsedRealtime() - testStartedAt
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE DESEMPENHO E ESCALABILIDADE")
+                appendLine("========================================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO FIXA")
+                appendLine("----------------------------------------")
+                appendLine("Workers testados: 1, 2, 4 e 8")
+                appendLine("Tarefas por rodada: $taskCount")
+                appendLine("Limite por tarefa: $taskLimit")
+                appendLine("Resultado esperado por tarefa: $expected")
+                appendLine("Carga total por rodada: ${taskCount} tarefas")
+                appendLine()
+                appendLine("RESULTADOS POR QUANTIDADE DE WORKERS")
+                appendLine("----------------------------------------")
+
+                if (results.isEmpty()) {
+                    appendLine("Nenhuma rodada concluída.")
+                }
+
+                for (result in results) {
+                    val throughput =
+                        taskCount * 1000.0 / result.elapsedMs.toDouble()
+                    val speedup = if (baselineMs > 0L) {
+                        baselineMs.toDouble() / result.elapsedMs.toDouble()
+                    } else 0.0
+                    val efficiency = speedup / result.workers.toDouble() * 100.0
+
+                    appendLine("WORKERS: ${result.workers}")
+                    appendLine("Workers criados: ${result.created}")
+                    appendLine("Tarefas concluídas: ${result.tasksCompleted} / $taskCount")
+                    appendLine("Pico RUNNING observado: ${result.peakRunning}")
+                    appendLine("Resultados incorretos: ${result.wrongResults}")
+                    appendLine("Tempo: ${result.elapsedMs} ms")
+                    appendLine(
+                        "Vazão: ${String.format(Locale.US, "%.2f", throughput)} tarefas/s"
+                    )
+                    appendLine(
+                        "Speedup relativo a 1 worker: ${String.format(Locale.US, "%.2f", speedup)}x"
+                    )
+                    appendLine(
+                        "Eficiência relativa: ${String.format(Locale.US, "%.1f", efficiency)}%"
+                    )
+                    appendLine("Encerramento: ${if (result.shutdownOk) "OK" else "FALHOU"}")
+                    appendLine("Workers restantes: ${result.workersRemaining}")
+                    appendLine("Pendentes restantes: ${result.pendingRemaining}")
+                    appendLine("Registros removidos: ${result.recordsRemoved}")
+                    appendLine("Tarefas restantes: ${result.tasksRemaining}")
+                    appendLine()
+                }
+
+                appendLine("ANÁLISE")
+                appendLine("----------------------------------------")
+                if (results.size == workerConfigurations.size) {
+                    val fastest = results.minByOrNull { it.elapsedMs }
+                    appendLine("Melhor tempo: ${fastest?.workers ?: 0} workers")
+                    appendLine("Tempo-base (1 worker): ${results.first().elapsedMs} ms")
+                    appendLine("Tempo com 8 workers: ${results.last().elapsedMs} ms")
+                    if (results.last().elapsedMs > 0L) {
+                        appendLine(
+                            "Speedup de 8 workers: ${String.format(Locale.US, "%.2f", baselineMs.toDouble() / results.last().elapsedMs.toDouble())}x"
+                        )
+                    }
+                } else {
+                    appendLine("Benchmark incompleto; consulte o erro abaixo.")
+                }
+                appendLine()
+                appendLine("Tempo total do teste: ${totalTime} ms")
+                appendLine("Tempo acumulado das rodadas: ${totalElapsedMs} ms")
+
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("----------------------------------------")
+                    appendLine(error)
+                }
+
+                appendLine()
+                appendLine("OBSERVAÇÕES")
+                appendLine("----------------------------------------")
+                appendLine(
+                    "Cada rodada usa a mesma quantidade e o mesmo limite de tarefas. " +
+                    "O tempo medido inclui o envio e a execução das tarefas, mas não inclui a criação dos workers."
+                )
+                appendLine(
+                    "Speedup e eficiência são métricas relativas; não representam diretamente a utilização dos núcleos físicos da CPU."
+                )
+                appendLine(
+                    "Resultados podem variar com temperatura, frequência da CPU e processos em segundo plano."
+                )
+                appendLine()
+                appendLine("========================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("========================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    if (approved) "Desempenho e escalabilidade aprovados"
+                    else "Resultado do teste de escalabilidade",
                     report,
                     false
                 )
