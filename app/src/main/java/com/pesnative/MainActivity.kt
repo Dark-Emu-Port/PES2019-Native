@@ -11,6 +11,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -46,8 +48,18 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
+
         loadingDialog?.dismiss()
         loadingDialog = null
+
+        // Encerra a thread nativa ao destruir a Activity.
+        try {
+            if (NativeRuntime.isLoaded()) {
+                NativeThreadManager.stop()
+            }
+        } catch (_: Exception) {
+        }
+
         super.onDestroy()
     }
 
@@ -231,6 +243,10 @@ class MainActivity : Activity() {
 
         button("Gerenciador de Memória Nativa") {
             showNativeMemoryManager()
+        }
+
+        button("Gerenciador de Threads Nativas") {
+            showNativeThreadManager()
         }
 
         button("Analisar pasta do jogo") {
@@ -525,6 +541,176 @@ class MainActivity : Activity() {
         refreshInformation()
 
         dialog.show()
+    }
+
+    // ==========================================
+    // GERENCIADOR DE THREADS NATIVAS
+    // ==========================================
+
+    private fun showNativeThreadManager() {
+
+        if (analyzing) return
+
+        val runtime = NativeRuntime.initialize()
+
+        if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+            message(
+                "Runtime indisponível",
+                runtime.message
+            )
+            return
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+        }
+
+        val information = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(8), 0, dp(16))
+        }
+
+        val status = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(8), 0, dp(12))
+        }
+
+        val handler = Handler(Looper.getMainLooper())
+
+        var dialog: AlertDialog? = null
+        var polling = false
+
+        fun refreshInformation() {
+            val info = NativeThreadManager.getInfo()
+
+            information.text = buildString {
+                appendLine("GERENCIADOR DE THREADS")
+                appendLine("------------------------------")
+
+                appendLine(
+                    "Estado: ${info.state}"
+                )
+
+                appendLine(
+                    "Thread ativa: " +
+                    if (info.state ==
+                        NativeThreadManager.ThreadState.RUNNING
+                    ) {
+                        "SIM"
+                    } else {
+                        "NÃO"
+                    }
+                )
+
+                appendLine(
+                    "Iterações: ${info.iterations}"
+                )
+
+                appendLine()
+                appendLine("Biblioteca: libpesnative.so")
+                appendLine("Execução: C++ / JNI")
+                appendLine("Threads simultâneas: 1")
+            }
+        }
+
+        val updateTask = object : Runnable {
+            override fun run() {
+                if (!polling || destroyed) return
+
+                refreshInformation()
+
+                handler.postDelayed(this, 500)
+            }
+        }
+
+        fun addActionButton(
+            label: String,
+            action: () -> Unit
+        ) {
+            val actionButton = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 14f
+                setTextColor(Color.WHITE)
+
+                backgroundTintList = ColorStateList.valueOf(
+                    Color.rgb(35, 83, 150)
+                )
+
+                setOnClickListener {
+                    action()
+                    refreshInformation()
+                }
+            }
+
+            container.addView(
+                actionButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(48)
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        container.addView(information)
+        container.addView(status)
+
+        addActionButton("Iniciar thread nativa") {
+            val started = NativeThreadManager.start()
+
+            status.text = if (started) {
+                "Thread nativa iniciada."
+            } else {
+                "Não foi possível iniciar. Verifique se já está ativa."
+            }
+
+            refreshInformation()
+        }
+
+        addActionButton("Encerrar thread nativa") {
+            status.text = "Solicitando encerramento..."
+
+            val stopped = NativeThreadManager.stop()
+
+            status.text = if (stopped) {
+                "Thread encerrada com segurança."
+            } else {
+                "Não foi possível confirmar o encerramento."
+            }
+
+            refreshInformation()
+        }
+
+        addActionButton("Atualizar informações") {
+            status.text = "Informações atualizadas."
+            refreshInformation()
+        }
+
+        refreshInformation()
+
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Gerenciador de Threads")
+            .setView(container)
+            .setNegativeButton("Fechar", null)
+            .create()
+
+        dialog?.setOnShowListener {
+            polling = true
+            handler.post(updateTask)
+        }
+
+        dialog?.setOnDismissListener {
+            polling = false
+            handler.removeCallbacks(updateTask)
+        }
+
+        dialog?.show()
     }
 
     // ==========================================
