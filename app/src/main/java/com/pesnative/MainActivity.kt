@@ -333,6 +333,10 @@ class MainActivity : Activity() {
             testNativeMemoryFragmentation()
         }
 
+        button("Teste de integridade e liberação individual da memória nativa") {
+            testNativeMemoryIntegrity()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -1666,6 +1670,203 @@ class MainActivity : Activity() {
                     report,
                     false
                 )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE INTEGRIDADE E LIBERAÇÃO INDIVIDUAL
+    // ==========================================
+
+    private fun testNativeMemoryIntegrity() {
+        if (analyzing) return
+
+        data class TestBlock(val address: Long, val size: Long, val seed: Int)
+        val sizes = longArrayOf(256L, 512L, 1024L, 2048L, 4096L, 8192L, 16384L, 32768L)
+        val initialCount = 64
+        val releaseCount = 32
+        val replacementCount = 32
+
+        startLoading(
+            "Teste de integridade da memória nativa",
+            "Gravando padrões nos blocos, liberando endereços alternados e verificando os dados restantes."
+        )
+
+        Thread {
+            val startedAt = SystemClock.elapsedRealtime()
+            val live = ArrayList<TestBlock>()
+            var initialAllocations = 0
+            var initialPatternsWritten = 0
+            var initialPatternsVerified = 0
+            var individualReleases = 0
+            var doubleFreeRejected = false
+            var survivorsVerified = 0
+            var replacementsAllocated = 0
+            var replacementsWritten = 0
+            var allFinalPatternsVerified = false
+            var expectedBytes = 0L
+            var cleanupCount = -1
+            var finalBytes = -1L
+            var finalBlocks = -1
+            var error: String? = null
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+                val before = NativeMemoryManager.getInfo()
+                if (before.allocatedBytes != 0L || before.allocationCount != 0) {
+                    throw IllegalStateException("O teste exige memória vazia: ${before.allocatedBytes} bytes / ${before.allocationCount} blocos.")
+                }
+
+                repeat(initialCount) { index ->
+                    val size = sizes[index % sizes.size]
+                    val seed = index + 101
+                    val address = NativeMemoryManager.allocate(size)
+                    if (address == 0L) throw IllegalStateException("Falha na alocação inicial ${index + 1}.")
+                    initialAllocations++
+                    if (!NativeRuntime.fillMemoryPattern(address, size, seed)) {
+                        throw IllegalStateException("Falha ao gravar padrão no bloco ${index + 1}.")
+                    }
+                    initialPatternsWritten++
+                    live.add(TestBlock(address, size, seed))
+                }
+
+                live.forEachIndexed { index, block ->
+                    if (!NativeRuntime.verifyMemoryPattern(block.address, block.size, block.seed)) {
+                        throw IllegalStateException("Integridade inicial divergente no bloco ${index + 1}.")
+                    }
+                    initialPatternsVerified++
+                }
+
+                val releasedAddresses = ArrayList<Long>()
+                val survivors = ArrayList<TestBlock>()
+                live.forEachIndexed { index, block ->
+                    if (index % 2 == 0) {
+                        if (!NativeMemoryManager.free(block.address)) {
+                            throw IllegalStateException("Falha na liberação individual do bloco ${index + 1}.")
+                        }
+                        individualReleases++
+                        releasedAddresses.add(block.address)
+                    } else {
+                        survivors.add(block)
+                    }
+                }
+                live.clear()
+                live.addAll(survivors)
+
+                if (releasedAddresses.isNotEmpty()) {
+                    doubleFreeRejected = !NativeRuntime.free(releasedAddresses.first())
+                    if (!doubleFreeRejected) throw IllegalStateException("A segunda liberação de um endereço foi aceita indevidamente.")
+                }
+
+                live.forEachIndexed { index, block ->
+                    if (!NativeRuntime.verifyMemoryPattern(block.address, block.size, block.seed)) {
+                        throw IllegalStateException("Dados alterados após liberações no bloco sobrevivente ${index + 1}.")
+                    }
+                    survivorsVerified++
+                }
+
+                repeat(replacementCount) { index ->
+                    val size = sizes[(index * 3 + 2) % sizes.size]
+                    val seed = index + 1001
+                    val address = NativeMemoryManager.allocate(size)
+                    if (address == 0L) throw IllegalStateException("Falha na nova alocação ${index + 1}.")
+                    replacementsAllocated++
+                    if (!NativeRuntime.fillMemoryPattern(address, size, seed)) {
+                        throw IllegalStateException("Falha ao gravar padrão na nova alocação ${index + 1}.")
+                    }
+                    replacementsWritten++
+                    live.add(TestBlock(address, size, seed))
+                }
+
+                var verified = 0
+                live.forEachIndexed { index, block ->
+                    if (!NativeRuntime.verifyMemoryPattern(block.address, block.size, block.seed)) {
+                        throw IllegalStateException("Integridade final divergente no bloco ativo ${index + 1}.")
+                    }
+                    verified++
+                }
+                allFinalPatternsVerified = verified == live.size && live.size == 64
+                if (!allFinalPatternsVerified) throw IllegalStateException("Nem todos os padrões finais foram verificados.")
+
+                val info = NativeMemoryManager.getInfo()
+                expectedBytes = live.sumOf { it.size }
+                if (info.allocationCount != live.size || info.allocatedBytes != expectedBytes) {
+                    throw IllegalStateException("Contadores divergentes: esperado ${live.size} blocos / $expectedBytes bytes; recebido ${info.allocationCount} / ${info.allocatedBytes}.")
+                }
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                try {
+                    cleanupCount = NativeMemoryManager.releaseAll()
+                } catch (e: Exception) {
+                    if (error == null) error = "Falha na limpeza: ${e.message}"
+                } catch (e: LinkageError) {
+                    if (error == null) error = "Falha JNI durante a limpeza: ${e.message}"
+                }
+                try {
+                    val finalInfo = NativeMemoryManager.getInfo()
+                    finalBytes = finalInfo.allocatedBytes
+                    finalBlocks = finalInfo.allocationCount
+                } catch (e: Exception) {
+                    if (error == null) error = "Falha ao consultar estado final: ${e.message}"
+                } catch (e: LinkageError) {
+                    if (error == null) error = "Falha JNI ao consultar estado final: ${e.message}"
+                }
+            }
+
+            val approved = error == null && initialAllocations == initialCount &&
+                initialPatternsWritten == initialCount && initialPatternsVerified == initialCount &&
+                individualReleases == releaseCount && doubleFreeRejected &&
+                survivorsVerified == releaseCount && replacementsAllocated == replacementCount &&
+                replacementsWritten == replacementCount && allFinalPatternsVerified &&
+                finalBytes == 0L && finalBlocks == 0
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE INTEGRIDADE E LIBERAÇÃO INDIVIDUAL DA MEMÓRIA NATIVA")
+                appendLine("================================================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO")
+                appendLine("----------------------------------------")
+                appendLine("Blocos iniciais: $initialCount")
+                appendLine("Tamanhos: 256 bytes a 32 KB")
+                appendLine("Liberação: endereços alternados (fora da ordem LIFO)")
+                appendLine("Novas alocações: $replacementCount")
+                appendLine()
+                appendLine("RESULTADOS")
+                appendLine("----------------------------------------")
+                appendLine("Alocações iniciais: $initialAllocations / $initialCount")
+                appendLine("Padrões gravados: $initialPatternsWritten / $initialCount")
+                appendLine("Padrões verificados inicialmente: $initialPatternsVerified / $initialCount")
+                appendLine("Liberações individuais: $individualReleases / $releaseCount")
+                appendLine("Segunda liberação rejeitada: ${if (doubleFreeRejected) "SIM" else "NÃO"}")
+                appendLine("Blocos sobreviventes íntegros: $survivorsVerified / $releaseCount")
+                appendLine("Novas alocações: $replacementsAllocated / $replacementCount")
+                appendLine("Padrões gravados nas novas alocações: $replacementsWritten / $replacementCount")
+                appendLine("Integridade de todos os blocos finais: ${if (allFinalPatternsVerified) "APROVADA" else "REPROVADA"}")
+                appendLine("Bytes esperados antes da limpeza: $expectedBytes")
+                appendLine("Blocos liberados na limpeza: $cleanupCount")
+                appendLine("Memória final: $finalBytes bytes")
+                appendLine("Blocos finais: $finalBlocks")
+                appendLine("Tempo total: $elapsed ms")
+                if (error != null) { appendLine(); appendLine("ERRO"); appendLine("----------------------------------------"); appendLine(error) }
+                appendLine()
+                appendLine("OBSERVAÇÃO TÉCNICA")
+                appendLine("----------------------------------------")
+                appendLine("Os padrões são gravados e verificados no próprio bloco nativo por JNI, sob o mutex do gerenciador. O teste verifica integridade dos dados enquanto os blocos permanecem alocados e rejeição de endereço já liberado; não mede fragmentação física do heap.")
+                appendLine()
+                appendLine("================================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("================================================")
+            }
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(if (approved) "Integridade da memória aprovada" else "Resultado do teste de integridade", report, false)
             }
         }.start()
     }
