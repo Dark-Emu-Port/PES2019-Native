@@ -341,6 +341,10 @@ class MainActivity : Activity() {
             testPeImageMapping()
         }
 
+        button("Detalhar diferenças da seção .idata") {
+            testPeIdataDifferences()
+        }
+
         button("Comparar conteúdo das seções PE") {
             testPeSectionContentComparison()
         }
@@ -5714,6 +5718,30 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (finishLoading()) showReport(
                     if (result.first) "Mapeamento PE aprovado" else "Resultado do mapeamento PE",
+                    result.second, false
+                )
+            }
+        }.start()
+    }
+
+    private fun testPeIdataDifferences() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Diferenças .idata", "Comparando os bytes da seção .idata.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeIdataDifferenceTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro na leitura: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Diferenças .idata" else "Erro na leitura .idata",
                     result.second, false
                 )
             }
