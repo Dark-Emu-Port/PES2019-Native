@@ -332,46 +332,30 @@ class MainActivity : Activity() {
                             NativeRuntime.testMemory()
 
                         appendLine(
-                            if (memoryTest) {
-                                "malloc: OK"
-                            } else {
-                                "malloc: FALHOU OU TESTE INCOMPLETO"
-                            }
+                            if (memoryTest) "malloc: OK"
+                            else "malloc: FALHOU OU TESTE INCOMPLETO"
                         )
 
                         appendLine(
-                            if (memoryTest) {
-                                "calloc: OK"
-                            } else {
-                                "calloc: FALHOU OU TESTE INCOMPLETO"
-                            }
+                            if (memoryTest) "calloc: OK"
+                            else "calloc: FALHOU OU TESTE INCOMPLETO"
                         )
 
                         appendLine(
-                            if (memoryTest) {
-                                "realloc: OK"
-                            } else {
-                                "realloc: FALHOU OU TESTE INCOMPLETO"
-                            }
+                            if (memoryTest) "realloc: OK"
+                            else "realloc: FALHOU OU TESTE INCOMPLETO"
                         )
 
                         appendLine(
-                            if (memoryTest) {
-                                "free: OK"
-                            } else {
-                                "free: FALHOU OU TESTE INCOMPLETO"
-                            }
+                            if (memoryTest) "free: OK"
+                            else "free: FALHOU OU TESTE INCOMPLETO"
                         )
 
                         appendLine()
 
                         appendLine(
                             "Resultado: " +
-                            if (memoryTest) {
-                                "APROVADO"
-                            } else {
-                                "REPROVADO"
-                            }
+                            if (memoryTest) "APROVADO" else "REPROVADO"
                         )
                     } else {
                         appendLine("RUNTIME NATIVO NÃO CARREGADO")
@@ -412,10 +396,7 @@ class MainActivity : Activity() {
         val runtime = NativeRuntime.initialize()
 
         if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-            message(
-                "Runtime indisponível",
-                runtime.message
-            )
+            message("Runtime indisponível", runtime.message)
             return
         }
 
@@ -451,14 +432,8 @@ class MainActivity : Activity() {
                     )
                 )
 
-                appendLine(
-                    "Bytes alocados: ${info.allocatedBytes}"
-                )
-
-                appendLine(
-                    "Blocos ativos: ${info.allocationCount}"
-                )
-
+                appendLine("Bytes alocados: ${info.allocatedBytes}")
+                appendLine("Blocos ativos: ${info.allocationCount}")
                 appendLine()
                 appendLine("Limite total: 128 MB")
                 appendLine("Limite por bloco: 64 MB")
@@ -506,9 +481,7 @@ class MainActivity : Activity() {
             .create()
 
         addActionButton("Alocar 1 MB") {
-            val address = NativeMemoryManager.allocate(
-                1024L * 1024L
-            )
+            val address = NativeMemoryManager.allocate(1024L * 1024L)
 
             status.text = if (address != 0L) {
                 "Alocação de 1 MB realizada com sucesso."
@@ -529,7 +502,6 @@ class MainActivity : Activity() {
 
         addActionButton("Liberar todos os blocos") {
             val released = NativeMemoryManager.releaseAll()
-
             status.text = "$released bloco(s) liberado(s)."
         }
 
@@ -538,7 +510,6 @@ class MainActivity : Activity() {
         }
 
         refreshInformation()
-
         dialog.show()
     }
 
@@ -553,33 +524,21 @@ class MainActivity : Activity() {
         val runtime = NativeRuntime.initialize()
 
         if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-            message(
-                "Runtime indisponível",
-                runtime.message
-            )
+            message("Runtime indisponível", runtime.message)
             return
         }
 
-        // Container dos componentes.
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(16))
         }
 
-        // Área rolável.
+        // CORREÇÃO: ScrollView sem LayoutParams explícito.
         val scrollView = ScrollView(this).apply {
             isFillViewport = false
-
-            addView(
-                container,
-                ScrollView.LayoutParams(
-                    ScrollView.LayoutParams.MATCH_PARENT,
-                    ScrollView.LayoutParams.WRAP_CONTENT
-                )
-            )
+            addView(container)
         }
 
-        // Informações da thread.
         val information = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
@@ -587,7 +546,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(16))
         }
 
-        // Mensagens de operação.
         val status = TextView(this).apply {
             textSize = 14f
             setTextColor(Color.LTGRAY)
@@ -595,31 +553,22 @@ class MainActivity : Activity() {
         }
 
         val handler = Handler(Looper.getMainLooper())
-
         var polling = false
 
-        // Atualiza as informações.
         fun refreshInformation() {
-
             val info = NativeThreadManager.getInfo()
 
             information.text = buildString {
                 appendLine("GERENCIADOR DE THREADS")
                 appendLine("--------------------------------")
-
                 appendLine("Estado: ${info.state}")
 
                 appendLine(
                     "Thread ativa: " +
-                    if (NativeThreadManager.isRunning()) {
-                        "SIM"
-                    } else {
-                        "NÃO"
-                    }
+                    if (NativeThreadManager.isRunning()) "SIM" else "NÃO"
                 )
 
                 appendLine("Iterações: ${info.iterations}")
-
                 appendLine()
                 appendLine("Biblioteca: libpesnative.so")
                 appendLine("Execução: C++ / JNI")
@@ -627,12 +576,10 @@ class MainActivity : Activity() {
             }
         }
 
-        // Cria os botões de operação.
         fun addActionButton(
             label: String,
             action: () -> Unit
         ) {
-
             val actionButton = Button(this).apply {
                 text = label
                 isAllCaps = false
@@ -644,7 +591,6 @@ class MainActivity : Activity() {
                 )
 
                 setOnClickListener {
-
                     try {
                         action()
                     } catch (e: Exception) {
@@ -667,13 +613,10 @@ class MainActivity : Activity() {
             )
         }
 
-        // Adiciona informações e status.
         container.addView(information)
         container.addView(status)
 
-        // BOTÃO 1: INICIAR THREAD.
         addActionButton("INICIAR THREAD NATIVA") {
-
             val started = NativeThreadManager.start()
 
             status.text = if (started) {
@@ -685,9 +628,7 @@ class MainActivity : Activity() {
             refreshInformation()
         }
 
-        // BOTÃO 2: ENCERRAR THREAD.
         addActionButton("ENCERRAR THREAD NATIVA") {
-
             status.text = "Solicitando encerramento..."
 
             val stopped = NativeThreadManager.stop()
@@ -701,43 +642,34 @@ class MainActivity : Activity() {
             refreshInformation()
         }
 
-        // BOTÃO 3: ATUALIZAR INFORMAÇÕES.
         addActionButton("ATUALIZAR INFORMAÇÕES") {
-
             refreshInformation()
             status.text = "Informações atualizadas."
         }
 
         refreshInformation()
 
-        // Cria o diálogo.
         val dialog = AlertDialog.Builder(this)
             .setTitle("Gerenciador de Threads")
             .setView(scrollView)
             .setNegativeButton("FECHAR", null)
             .create()
 
-        // Atualização automática a cada 500 ms.
         val updateTask = object : Runnable {
-
             override fun run() {
-
                 if (!polling || destroyed) return
 
                 refreshInformation()
-
                 handler.postDelayed(this, 500)
             }
         }
 
         dialog.setOnShowListener {
-
             polling = true
             handler.post(updateTask)
         }
 
         dialog.setOnDismissListener {
-
             polling = false
             handler.removeCallbacks(updateTask)
         }
@@ -770,10 +702,7 @@ class MainActivity : Activity() {
 
         Thread {
             val report = try {
-                val folder = GameFolderInspector.inspect(
-                    appContext,
-                    uri
-                )
+                val folder = GameFolderInspector.inspect(appContext, uri)
 
                 val folderReport = buildString {
                     appendLine("RELATÓRIO PES 2019 NATIVE")
@@ -795,10 +724,7 @@ class MainActivity : Activity() {
                             folder.entries.count { !it.isDirectory }
                         )
 
-                        appendLine(
-                            "Executáveis: ${folder.executables.size}"
-                        )
-
+                        appendLine("Executáveis: ${folder.executables.size}")
                         appendLine()
                         appendLine("ARQUIVOS .EXE")
                         appendLine("--------------------------")
@@ -841,14 +767,13 @@ class MainActivity : Activity() {
                             "Falha ao analisar PES2019.exe:\n" +
                             analysis.report
                         } else {
-                            val inspection =
-                                GameLibraryInspector.inspect(
-                                    context = appContext,
-                                    treeUri = uri,
-                                    importedNames = analysis.imports.map {
-                                        it.name
-                                    }
-                                )
+                            val inspection = GameLibraryInspector.inspect(
+                                context = appContext,
+                                treeUri = uri,
+                                importedNames = analysis.imports.map {
+                                    it.name
+                                }
+                            )
 
                             inspection.report
                         }
