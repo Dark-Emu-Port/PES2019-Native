@@ -23,6 +23,9 @@ object NativeRuntime {
     @Volatile
     private var errorMessage = ""
 
+    @Volatile
+    private var legacyWorkerId = -1
+
     private external fun nativeGetInfo(): String
     private external fun nativeTestMemory(): Boolean
 
@@ -32,12 +35,15 @@ object NativeRuntime {
     private external fun nativeGetAllocationCount(): Int
     private external fun nativeFreeAll(): Int
 
-    // THREADS NATIVAS
+    // MÚLTIPLAS THREADS NATIVAS
 
-    private external fun nativeStartWorker(): Boolean
-    private external fun nativeStopWorker(): Boolean
-    private external fun nativeIsWorkerRunning(): Boolean
-    private external fun nativeGetWorkerIterations(): Long
+    private external fun nativeCreateThread(): Int
+    private external fun nativeStopThread(id: Int): Boolean
+    private external fun nativeStopAllThreads(): Boolean
+    private external fun nativeIsThreadRunning(id: Int): Boolean
+    private external fun nativeGetThreadIterations(id: Int): Long
+    private external fun nativeGetThreadCount(): Int
+    private external fun nativeGetTotalThreadIterations(): Long
 
     @Synchronized
     fun initialize(): RuntimeInfo {
@@ -51,12 +57,10 @@ object NativeRuntime {
             errorMessage = ""
 
             getInfo()
-
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
             errorMessage = e.message ?: "Erro ao carregar biblioteca."
             getInfo()
-
         } catch (e: SecurityException) {
             state = RuntimeState.ERROR
             errorMessage = e.message ?: "Permissão negada."
@@ -86,9 +90,7 @@ object NativeRuntime {
     }
 
     fun getNativeInfo(): String {
-        if (!isLoaded()) {
-            return "Biblioteca nativa não carregada."
-        }
+        if (!isLoaded()) return "Biblioteca nativa não carregada."
 
         return try {
             nativeGetInfo()
@@ -107,9 +109,7 @@ object NativeRuntime {
         }
     }
 
-    // ======================================
     // GERENCIADOR DE MEMÓRIA
-    // ======================================
 
     fun allocate(size: Long): Long {
         if (!isLoaded() || size <= 0L) return 0L
@@ -161,48 +161,117 @@ object NativeRuntime {
         }
     }
 
-    // ======================================
-    // GERENCIADOR DE THREADS NATIVAS
-    // ======================================
+    // GERENCIADOR DE MÚLTIPLAS THREADS
 
-    fun startWorker(): Boolean {
-        if (!isLoaded()) return false
+    fun createNativeThread(): Int {
+        if (!isLoaded()) return -1
 
         return try {
-            nativeStartWorker()
+            nativeCreateThread()
+        } catch (e: UnsatisfiedLinkError) {
+            -1
+        }
+    }
+
+    fun stopNativeThread(id: Int): Boolean {
+        if (!isLoaded() || id <= 0) return false
+
+        return try {
+            nativeStopThread(id)
         } catch (e: UnsatisfiedLinkError) {
             false
         }
     }
 
-    fun stopWorker(): Boolean {
+    fun stopAllNativeThreads(): Boolean {
         if (!isLoaded()) return false
 
         return try {
-            nativeStopWorker()
+            nativeStopAllThreads()
         } catch (e: UnsatisfiedLinkError) {
             false
         }
     }
 
-    fun isWorkerRunning(): Boolean {
-        if (!isLoaded()) return false
+    fun isNativeThreadRunning(id: Int): Boolean {
+        if (!isLoaded() || id <= 0) return false
 
         return try {
-            nativeIsWorkerRunning()
+            nativeIsThreadRunning(id)
         } catch (e: UnsatisfiedLinkError) {
             false
         }
     }
 
-    fun getWorkerIterations(): Long {
-        if (!isLoaded()) return 0L
+    fun getNativeThreadIterations(id: Int): Long {
+        if (!isLoaded() || id <= 0) return 0L
 
         return try {
-            nativeGetWorkerIterations()
+            nativeGetThreadIterations(id)
         } catch (e: UnsatisfiedLinkError) {
             0L
         }
+    }
+
+    fun getNativeThreadCount(): Int {
+        if (!isLoaded()) return 0
+
+        return try {
+            nativeGetThreadCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
+        }
+    }
+
+    fun getTotalNativeThreadIterations(): Long {
+        if (!isLoaded()) return 0L
+
+        return try {
+            nativeGetTotalThreadIterations()
+        } catch (e: UnsatisfiedLinkError) {
+            0L
+        }
+    }
+
+    // COMPATIBILIDADE COM O GERENCIADOR ANTIGO
+
+    @Synchronized
+    fun startWorker(): Boolean {
+        if (!isLoaded() || legacyWorkerId > 0) return false
+
+        val id = createNativeThread()
+
+        if (id <= 0) return false
+
+        legacyWorkerId = id
+        return true
+    }
+
+    @Synchronized
+    fun stopWorker(): Boolean {
+        if (!isLoaded()) return false
+
+        val id = legacyWorkerId
+
+        if (id <= 0) return true
+
+        val stopped = stopNativeThread(id)
+
+        if (stopped) {
+            legacyWorkerId = -1
+        }
+
+        return stopped
+    }
+
+    fun isWorkerRunning(): Boolean {
+        val id = legacyWorkerId
+        return id > 0 && isNativeThreadRunning(id)
+    }
+
+    fun getWorkerIterations(): Long {
+        val id = legacyWorkerId
+        return if (id > 0) getNativeThreadIterations(id) else 0L
     }
 
     fun isLoaded(): Boolean =
@@ -212,5 +281,6 @@ object NativeRuntime {
     fun resetStatus() {
         state = RuntimeState.NOT_LOADED
         errorMessage = ""
+        legacyWorkerId = -1
     }
 }
