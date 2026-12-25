@@ -26,8 +26,16 @@ object NativeRuntime {
     @Volatile
     private var legacyWorkerId = -1
 
+    // ==========================================
+    // MÉTODOS NATIVOS DO RUNTIME
+    // ==========================================
+
     private external fun nativeGetInfo(): String
     private external fun nativeTestMemory(): Boolean
+
+    // ==========================================
+    // MÉTODOS NATIVOS DE MEMÓRIA
+    // ==========================================
 
     private external fun nativeAllocate(size: Long): Long
     private external fun nativeFree(address: Long): Boolean
@@ -35,7 +43,9 @@ object NativeRuntime {
     private external fun nativeGetAllocationCount(): Int
     private external fun nativeFreeAll(): Int
 
-    // MÚLTIPLAS THREADS NATIVAS
+    // ==========================================
+    // MÉTODOS NATIVOS DE MÚLTIPLAS THREADS
+    // ==========================================
 
     private external fun nativeCreateThread(): Int
     private external fun nativeStopThread(id: Int): Boolean
@@ -44,6 +54,17 @@ object NativeRuntime {
     private external fun nativeGetThreadIterations(id: Int): Long
     private external fun nativeGetThreadCount(): Int
     private external fun nativeGetTotalThreadIterations(): Long
+
+    // ==========================================
+    // NOVO: MÉTODOS NATIVOS DE TAREFAS
+    // ==========================================
+
+    private external fun nativeRequestSumTask(id: Int): Boolean
+    private external fun nativeGetSumTaskResult(id: Int): Long
+
+    // ==========================================
+    // INICIALIZAR BIBLIOTECA NATIVA
+    // ==========================================
 
     @Synchronized
     fun initialize(): RuntimeInfo {
@@ -67,6 +88,10 @@ object NativeRuntime {
             getInfo()
         }
     }
+
+    // ==========================================
+    // INFORMAÇÕES DO RUNTIME
+    // ==========================================
 
     fun getInfo(): RuntimeInfo {
         val architecture =
@@ -109,7 +134,9 @@ object NativeRuntime {
         }
     }
 
+    // ==========================================
     // GERENCIADOR DE MEMÓRIA
+    // ==========================================
 
     fun allocate(size: Long): Long {
         if (!isLoaded() || size <= 0L) return 0L
@@ -161,7 +188,9 @@ object NativeRuntime {
         }
     }
 
+    // ==========================================
     // GERENCIADOR DE MÚLTIPLAS THREADS
+    // ==========================================
 
     fun createNativeThread(): Int {
         if (!isLoaded()) return -1
@@ -233,7 +262,33 @@ object NativeRuntime {
         }
     }
 
+    // ==========================================
+    // NOVO: TAREFA NATIVA DE SOMA
+    // ==========================================
+
+    fun requestSumTask(id: Int): Boolean {
+        if (!isLoaded() || id <= 0) return false
+
+        return try {
+            nativeRequestSumTask(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    fun getSumTaskResult(id: Int): Long {
+        if (!isLoaded() || id <= 0) return -2L
+
+        return try {
+            nativeGetSumTaskResult(id)
+        } catch (e: UnsatisfiedLinkError) {
+            -2L
+        }
+    }
+
+    // ==========================================
     // COMPATIBILIDADE COM O GERENCIADOR ANTIGO
+    // ==========================================
 
     @Synchronized
     fun startWorker(): Boolean {
@@ -273,6 +328,10 @@ object NativeRuntime {
         val id = legacyWorkerId
         return if (id > 0) getNativeThreadIterations(id) else 0L
     }
+
+    // ==========================================
+    // ESTADO DO RUNTIME
+    // ==========================================
 
     fun isLoaded(): Boolean =
         state == RuntimeState.LOADED
