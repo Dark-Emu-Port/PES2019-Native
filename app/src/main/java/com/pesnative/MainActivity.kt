@@ -305,6 +305,10 @@ class MainActivity : Activity() {
             testNativeQueueCapacity()
         }
 
+        button("Teste de concorrência real (8 workers)") {
+            testNativeRealConcurrency()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -2205,8 +2209,7 @@ class MainActivity : Activity() {
                 }
 
                 if (observedRunning) {
-                    val shutdownStart = SystemClock.elapsedRealtime()
-
+    
                     shutdownRequested = true
                     NativeRuntime.stopAllNativeThreads()
 
@@ -2584,7 +2587,6 @@ class MainActivity : Activity() {
                     )
                 }
 
-                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownRequested = true
                 shutdownSucceeded = NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
@@ -3010,7 +3012,6 @@ class MainActivity : Activity() {
                     )
                 }
 
-                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownConfirmed = NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
                     SystemClock.elapsedRealtime() - shutdownStart
@@ -3431,8 +3432,7 @@ class MainActivity : Activity() {
                             )
                         }
 
-                        val shutdownStart = SystemClock.elapsedRealtime()
-                        cycleShutdownConfirmed =
+                                cycleShutdownConfirmed =
                             NativeRuntime.stopAllNativeThreads()
                         cycleShutdownMs =
                             SystemClock.elapsedRealtime() - shutdownStart
@@ -3833,7 +3833,6 @@ class MainActivity : Activity() {
                     )
                 }
 
-                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownConfirmed =
                     NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
@@ -4473,6 +4472,312 @@ class MainActivity : Activity() {
                     } else {
                         "Comparação dos executáveis"
                     },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE CONCORRÊNCIA REAL: 8 WORKERS
+    // ==========================================
+
+    private fun testNativeRealConcurrency() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de concorrência real",
+            "Criando 8 workers e enviando 16 tarefas longas.\n\n" +
+            "O teste medirá quantas tarefas ficam em execução " +
+            "simultaneamente. Aguarde a conclusão."
+        )
+
+        Thread {
+            val workerCount = 8
+            val taskCount = 16
+            val taskLimit = 100_000_000L
+            val expected = taskLimit * (taskLimit + 1L) / 2L
+
+            val workerIds = mutableListOf<Int>()
+            val taskIds = mutableListOf<Int>()
+
+            var peakRunning = 0
+            var completedTasks = 0
+            var wrongResults = 0
+            var rejectedTasks = 0
+            var workersAfterStop = -1
+            var pendingAfterStop = -1
+            var recordsRemoved = -1
+            var tasksAfterCleanup = -1
+            var shutdownConfirmed = false
+            var elapsedMs = -1L
+            var error: String? = null
+            var ownsResources = false
+
+            val startedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                // Não interferir em tarefas ou workers de outro teste.
+                if (NativeRuntime.getNativeThreadCount() != 0 ||
+                    NativeRuntime.getTaskCount() != 0
+                ) {
+                    throw IllegalStateException(
+                        "O runtime não está vazio. Encerre os workers " +
+                        "e limpe as tarefas antes de executar este teste."
+                    )
+                }
+
+                ownsResources = true
+
+                repeat(workerCount) { index ->
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido.")
+                    }
+
+                    val id = NativeRuntime.createNativeThread()
+                    if (id <= 0) {
+                        throw IllegalStateException(
+                            "Falha ao criar o worker ${index + 1}."
+                        )
+                    }
+                    workerIds.add(id)
+                }
+
+                if (workerIds.size != workerCount ||
+                    workerIds.distinct().size != workerCount
+                ) {
+                    throw IllegalStateException(
+                        "Não foi possível criar 8 workers com IDs exclusivos."
+                    )
+                }
+
+                // As tarefas são longas para que os estados RUNNING
+                // permaneçam observáveis durante a medição.
+                repeat(taskCount) { index ->
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido.")
+                    }
+
+                    val id = NativeRuntime.enqueueSumTask(taskLimit)
+                    if (id <= 0) {
+                        rejectedTasks++
+                        throw IllegalStateException(
+                            "A fila recusou a tarefa ${index + 1}."
+                        )
+                    }
+                    taskIds.add(id)
+                }
+
+                val deadline =
+                    SystemClock.elapsedRealtime() + 120_000L
+
+                while (!destroyed &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    var runningNow = 0
+                    var completedNow = 0
+                    var failedNow = 0
+
+                    for (id in taskIds) {
+                        when (NativeRuntime.getTaskState(id)) {
+                            NativeRuntime.TASK_RUNNING -> runningNow++
+                            NativeRuntime.TASK_COMPLETED -> completedNow++
+                            NativeRuntime.TASK_CANCELLED,
+                            NativeRuntime.TASK_NOT_FOUND -> failedNow++
+                        }
+                    }
+
+                    if (runningNow > peakRunning) {
+                        peakRunning = runningNow
+                    }
+
+                    if (failedNow > 0) {
+                        throw IllegalStateException(
+                            "Uma ou mais tarefas foram canceladas " +
+                            "ou desapareceram durante o teste."
+                        )
+                    }
+
+                    if (completedNow == taskCount) {
+                        break
+                    }
+
+                    Thread.sleep(1)
+                }
+
+                if (destroyed) {
+                    throw IllegalStateException("Teste interrompido.")
+                }
+
+                if (taskIds.any {
+                    NativeRuntime.getTaskState(it) !=
+                        NativeRuntime.TASK_COMPLETED
+                }) {
+                    throw IllegalStateException(
+                        "Tempo limite de 120 segundos atingido antes " +
+                        "da conclusão de todas as tarefas."
+                    )
+                }
+
+                for (id in taskIds) {
+                    val result = NativeRuntime.getTaskResult(id)
+                    completedTasks++
+
+                    if (result != expected) {
+                        wrongResults++
+                    }
+                }
+
+                if (NativeRuntime.getPendingTaskCount() != 0) {
+                    throw IllegalStateException(
+                        "Ainda existem tarefas pendentes após o processamento."
+                    )
+                }
+
+                shutdownConfirmed =
+                    NativeRuntime.stopAllNativeThreads()
+                elapsedMs =
+                    SystemClock.elapsedRealtime() - startedAt
+
+                if (!shutdownConfirmed) {
+                    throw IllegalStateException(
+                        "O runtime não confirmou o encerramento dos workers."
+                    )
+                }
+
+                workersAfterStop =
+                    NativeRuntime.getNativeThreadCount()
+                pendingAfterStop =
+                    NativeRuntime.getPendingTaskCount()
+
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                if (ownsResources) {
+                    try {
+                        // Também cobre interrupções e falhas durante o teste.
+                        if (NativeRuntime.getNativeThreadCount() > 0) {
+                            val stopped =
+                                NativeRuntime.stopAllNativeThreads()
+                            shutdownConfirmed =
+                                shutdownConfirmed || stopped
+                        }
+
+                        workersAfterStop =
+                            NativeRuntime.getNativeThreadCount()
+                        pendingAfterStop =
+                            NativeRuntime.getPendingTaskCount()
+
+                        recordsRemoved =
+                            NativeRuntime.clearFinishedTasks()
+                        tasksAfterCleanup =
+                            NativeRuntime.getTaskCount()
+                    } catch (e: Exception) {
+                        error = error ?: "Falha na limpeza: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?: "Falha JNI na limpeza: ${e.message}"
+                    }
+                }
+            }
+
+            if (elapsedMs < 0L) {
+                elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            }
+
+            val approved =
+                error == null &&
+                workerIds.size == workerCount &&
+                workerIds.distinct().size == workerCount &&
+                taskIds.size == taskCount &&
+                rejectedTasks == 0 &&
+                peakRunning == workerCount &&
+                completedTasks == taskCount &&
+                wrongResults == 0 &&
+                shutdownConfirmed &&
+                workersAfterStop == 0 &&
+                pendingAfterStop == 0 &&
+                tasksAfterCleanup == 0
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE CONCORRÊNCIA REAL")
+                appendLine("==============================")
+                appendLine()
+
+                appendLine("CONFIGURAÇÃO")
+                appendLine("------------------------------")
+                appendLine("Workers solicitados: $workerCount")
+                appendLine("Workers criados: ${workerIds.size}")
+                appendLine("Tarefas enviadas: $taskCount")
+                appendLine("Limite por tarefa: $taskLimit")
+                appendLine("Resultado esperado por tarefa: $expected")
+                appendLine()
+
+                appendLine("MEDIÇÃO DE CONCORRÊNCIA")
+                appendLine("------------------------------")
+                appendLine("Pico de tarefas RUNNING: $peakRunning")
+                appendLine("Concorrência máxima esperada: $workerCount")
+                appendLine(
+                    "Oito tarefas simultâneas: " +
+                    if (peakRunning == workerCount) "SIM" else "NÃO"
+                )
+                appendLine()
+
+                appendLine("RESULTADOS")
+                appendLine("------------------------------")
+                appendLine("Tarefas concluídas: $completedTasks / $taskCount")
+                appendLine("Resultados incorretos: $wrongResults")
+                appendLine("Tarefas recusadas: $rejectedTasks")
+                appendLine()
+
+                appendLine("ENCERRAMENTO E LIMPEZA")
+                appendLine("------------------------------")
+                appendLine(
+                    "Encerramento confirmado: " +
+                    if (shutdownConfirmed) "SIM" else "NÃO"
+                )
+                appendLine("Workers restantes: $workersAfterStop")
+                appendLine("Tarefas pendentes: $pendingAfterStop")
+                appendLine("Registros removidos: $recordsRemoved")
+                appendLine("Tarefas restantes: $tasksAfterCleanup")
+                appendLine("Tempo total: $elapsedMs ms")
+
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("------------------------------")
+                    appendLine(error)
+                }
+
+                appendLine()
+                appendLine("==============================")
+                appendLine(
+                    "RESULTADO: " +
+                    if (approved) "APROVADO" else "REPROVADO"
+                )
+                appendLine("==============================")
+                appendLine()
+                appendLine(
+                    "Observação: RUNNING simultâneo comprova concorrência " +
+                    "lógica das tarefas entre workers. Não mede diretamente " +
+                    "a utilização simultânea de oito núcleos físicos."
+                )
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    if (approved) "Concorrência real aprovada"
+                    else "Resultado do teste de concorrência",
                     report,
                     false
                 )
