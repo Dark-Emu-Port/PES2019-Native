@@ -337,10 +337,6 @@ class MainActivity : Activity() {
             testNativeMemoryIntegrity()
         }
 
-        button("Teste de concorrência JNI da memória nativa (8 workers / 800 operações)") {
-            testNativeMemoryConcurrencyJNI()
-        }
-
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -1467,15 +1463,18 @@ class MainActivity : Activity() {
         if (analyzing) return
 
         val workerCount = 8
-        val iterationsPerWorker = 5_000
-        val blockSizes = longArrayOf(256L, 512L, 1_024L, 2_048L, 4_096L, 8_192L, 16_384L)
-        val minBlockBytes = blockSizes.minOrNull() ?: 256L
-        val maxBlockBytes = blockSizes.maxOrNull() ?: 16_384L
+        val iterationsPerWorker = 100
+        val blockSizes = longArrayOf(
+            256L, 512L, 1_024L, 2_048L,
+            4_096L, 8_192L, 16_384L, 32_768L
+        )
+        val expectedOperations = workerCount * iterationsPerWorker
 
         startLoading(
-            "Estresse prolongado da memória nativa",
-            "Iniciando 8 workers simultâneos. Cada worker fará 5.000 ciclos " +
-                "com alocações variáveis entre 256 bytes e 16 KB."
+            "Concorrência JNI real da memória",
+            "Inicializando libpesnative.so e executando 8 workers simultâneos. " +
+                "Cada worker fará 100 operações diretas de alocação, gravação, " +
+                "verificação e liberação JNI."
         )
 
         Thread {
@@ -1485,137 +1484,216 @@ class MainActivity : Activity() {
             val done = CountDownLatch(workerCount)
 
             val allocationsOk = AtomicInteger(0)
+            val fillsOk = AtomicInteger(0)
+            val verifiesOk = AtomicInteger(0)
             val freesOk = AtomicInteger(0)
             val allocationFailures = AtomicInteger(0)
+            val operationFailures = AtomicInteger(0)
             val freeFailures = AtomicInteger(0)
-            val exceptions = ConcurrentLinkedQueue<String>()
             val activeWorkers = AtomicInteger(0)
             val peakActiveWorkers = AtomicInteger(0)
+            val exceptions = ConcurrentLinkedQueue<String>()
+            val liveAddresses = ConcurrentLinkedQueue<Long>()
 
+            var runtimeLoaded = false
             var initialEmpty = false
             var completedWorkers = 0
-            var cleanupCount = -1
+            var timedOut = false
+            var cleanupCount = 0
             var finalBytes = -1L
             var finalBlocks = -1
-            var timedOut = false
             var error: String? = null
 
             try {
-                val runtime = NativeRuntime.initialize()
-                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-                    throw IllegalStateException(runtime.message)
+                // Não confiar no estado anterior: carregar e validar neste fluxo.
+                val runtimeInfo = NativeRuntime.initialize()
+                runtimeLoaded =
+                    runtimeInfo.state == NativeRuntime.RuntimeState.LOADED &&
+                    NativeRuntime.isLoaded()
+
+                if (!runtimeLoaded) {
+                    throw IllegalStateException(
+                        "A inicialização não confirmou o carregamento de libpesnative.so. " +
+                            "Estado: ${runtimeInfo.state}. " +
+                            "Mensagem: ${runtimeInfo.message}. " +
+                            "isLoaded(): ${NativeRuntime.isLoaded()}"
+                    )
                 }
 
-                val initial = NativeMemoryManager.getInfo()
-                if (initial.allocatedBytes != 0L || initial.allocationCount != 0) {
+                val initialInfo = NativeMemoryManager.getInfo()
+                if (initialInfo.allocatedBytes != 0L ||
+                    initialInfo.allocationCount != 0
+                ) {
                     throw IllegalStateException(
                         "O teste exige memória nativa vazia. Estado encontrado: " +
-                            "${initial.allocatedBytes} bytes / ${initial.allocationCount} blocos."
+                            "${initialInfo.allocatedBytes} bytes / " +
+                            "${initialInfo.allocationCount} blocos. " +
+                            "Libere os blocos antes de executar o teste."
                     )
                 }
                 initialEmpty = true
 
                 repeat(workerCount) { workerIndex ->
                     Thread({
-                        ready.countDown()
+                        var countedActive = false
                         try {
-                            if (!startGate.await(10, TimeUnit.SECONDS)) {
-                                exceptions.add("Worker ${workerIndex + 1}: tempo esgotado aguardando início.")
+                            ready.countDown()
+                            if (!startGate.await(15, TimeUnit.SECONDS)) {
+                                exceptions.add(
+                                    "Worker ${workerIndex + 1}: tempo esgotado aguardando o início."
+                                )
                                 return@Thread
                             }
 
-                            val nowActive = activeWorkers.incrementAndGet()
+                            val active = activeWorkers.incrementAndGet()
+                            countedActive = true
                             while (true) {
-                                val oldPeak = peakActiveWorkers.get()
-                                if (nowActive <= oldPeak ||
-                                    peakActiveWorkers.compareAndSet(oldPeak, nowActive)
+                                val peak = peakActiveWorkers.get()
+                                if (active <= peak ||
+                                    peakActiveWorkers.compareAndSet(peak, active)
                                 ) break
                             }
 
                             repeat(iterationsPerWorker) { iteration ->
-                                val blockBytes = blockSizes[(workerIndex + iteration) % blockSizes.size]
-                                val address = NativeMemoryManager.allocate(blockBytes)
+                                val size = blockSizes[
+                                    (workerIndex + iteration) % blockSizes.size
+                                ]
+                                val seed = (workerIndex + 1) * 100_003 + iteration
+
+                                // Chamadas diretas ao NativeRuntime: sem o lock do NativeMemoryManager.
+                                val address = NativeRuntime.allocate(size)
                                 if (address == 0L) {
                                     allocationFailures.incrementAndGet()
                                     exceptions.add(
-                                        "Worker ${workerIndex + 1}, ciclo ${iteration + 1}: alocação rejeitada."
+                                        "Worker ${workerIndex + 1}, operação ${iteration + 1}: alocação JNI falhou."
                                     )
                                     return@repeat
                                 }
 
                                 allocationsOk.incrementAndGet()
+                                liveAddresses.add(address)
 
-                                // Pequena janela para aumentar a sobreposição entre workers.
-                                if (iteration % 10 == 0) {
-                                    Thread.yield()
-                                }
-
-                                if (NativeMemoryManager.freeLast()) {
-                                    freesOk.incrementAndGet()
-                                } else {
-                                    freeFailures.incrementAndGet()
-                                    exceptions.add(
-                                        "Worker ${workerIndex + 1}, ciclo ${iteration + 1}: liberação falhou."
+                                try {
+                                    val filled = NativeRuntime.fillMemoryPattern(
+                                        address, size, seed
                                     )
+                                    if (filled) {
+                                        fillsOk.incrementAndGet()
+                                    } else {
+                                        operationFailures.incrementAndGet()
+                                        exceptions.add(
+                                            "Worker ${workerIndex + 1}, operação ${iteration + 1}: gravação do padrão falhou."
+                                        )
+                                    }
+
+                                    if (filled) {
+                                        val verified = NativeRuntime.verifyMemoryPattern(
+                                            address, size, seed
+                                        )
+                                        if (verified) {
+                                            verifiesOk.incrementAndGet()
+                                        } else {
+                                            operationFailures.incrementAndGet()
+                                            exceptions.add(
+                                                "Worker ${workerIndex + 1}, operação ${iteration + 1}: verificação do padrão falhou."
+                                            )
+                                        }
+                                    }
+                                } finally {
+                                    if (NativeRuntime.free(address)) {
+                                        freesOk.incrementAndGet()
+                                        liveAddresses.remove(address)
+                                    } else {
+                                        freeFailures.incrementAndGet()
+                                        exceptions.add(
+                                            "Worker ${workerIndex + 1}, operação ${iteration + 1}: liberação JNI falhou."
+                                        )
+                                    }
                                 }
+
+                                if (iteration % 8 == 0) Thread.yield()
                             }
-                            activeWorkers.decrementAndGet()
                         } catch (e: Exception) {
-                            activeWorkers.decrementAndGet()
-                            exceptions.add("Worker ${workerIndex + 1}: ${e.message ?: e.javaClass.simpleName}")
+                            exceptions.add(
+                                "Worker ${workerIndex + 1}: ${e.message ?: e.javaClass.simpleName}"
+                            )
                         } catch (e: LinkageError) {
-                            activeWorkers.decrementAndGet()
-                            exceptions.add("Worker ${workerIndex + 1}: falha JNI - ${e.message}")
+                            exceptions.add(
+                                "Worker ${workerIndex + 1}: erro JNI - ${e.message}"
+                            )
                         } finally {
+                            if (countedActive) activeWorkers.decrementAndGet()
                             done.countDown()
                         }
-                    }, "PesMemoryWorker-${workerIndex + 1}").start()
+                    }, "PesJniMemoryWorker-${workerIndex + 1}").start()
                 }
 
-                if (!ready.await(10, TimeUnit.SECONDS)) {
-                    throw IllegalStateException("Nem todos os workers ficaram prontos.")
+                if (!ready.await(15, TimeUnit.SECONDS)) {
+                    throw IllegalStateException(
+                        "Nem todos os 8 workers ficaram prontos."
+                    )
                 }
 
                 startGate.countDown()
-                timedOut = !done.await(180, TimeUnit.SECONDS)
+                timedOut = !done.await(90, TimeUnit.SECONDS)
                 completedWorkers = workerCount - done.count.toInt()
 
                 if (timedOut) {
-                    throw IllegalStateException("Tempo esgotado aguardando os workers.")
+                    throw IllegalStateException(
+                        "Tempo limite de 90 segundos aguardando os workers."
+                    )
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Erro desconhecido."
+                startGate.countDown()
             } catch (e: LinkageError) {
                 error = "Falha JNI: ${e.message}"
+                startGate.countDown()
             } finally {
-                // Libera qualquer bloco remanescente após todos os workers terminarem.
-                if (!timedOut) {
-                    try {
-                        cleanupCount = NativeMemoryManager.releaseAll()
-                    } catch (e: Exception) {
-                        if (error == null) error = "Falha na limpeza: ${e.message}"
-                    } catch (e: LinkageError) {
-                        if (error == null) error = "Falha JNI durante a limpeza: ${e.message}"
+                // Só limpar depois de todos os workers terminarem; não liberar memória
+                // que ainda possa estar sendo usada por uma thread ativa.
+                if (!timedOut && runtimeLoaded) {
+                    liveAddresses.toList().forEach { address ->
+                        try {
+                            if (NativeRuntime.free(address)) {
+                                cleanupCount++
+                                liveAddresses.remove(address)
+                            }
+                        } catch (e: Exception) {
+                            if (error == null) {
+                                error = "Falha na limpeza de um bloco: ${e.message}"
+                            }
+                        } catch (e: LinkageError) {
+                            if (error == null) {
+                                error = "Falha JNI durante a limpeza: ${e.message}"
+                            }
+                        }
                     }
-                }
 
-                try {
-                    val finalInfo = NativeMemoryManager.getInfo()
-                    finalBytes = finalInfo.allocatedBytes
-                    finalBlocks = finalInfo.allocationCount
-                } catch (e: Exception) {
-                    if (error == null) error = "Não foi possível consultar o estado final: ${e.message}"
-                } catch (e: LinkageError) {
-                    if (error == null) error = "Falha JNI ao consultar o estado final: ${e.message}"
+                    try {
+                        val finalInfo = NativeMemoryManager.getInfo()
+                        finalBytes = finalInfo.allocatedBytes
+                        finalBlocks = finalInfo.allocationCount
+                    } catch (e: Exception) {
+                        if (error == null) {
+                            error = "Não foi possível consultar a memória final: ${e.message}"
+                        }
+                    } catch (e: LinkageError) {
+                        if (error == null) {
+                            error = "Falha JNI ao consultar a memória final: ${e.message}"
+                        }
+                    }
                 }
             }
 
-            val expectedOperations = workerCount * iterationsPerWorker
-            val approved = error == null && initialEmpty &&
-                completedWorkers == workerCount &&
+            val approved = error == null && runtimeLoaded && initialEmpty &&
+                !timedOut && completedWorkers == workerCount &&
                 allocationsOk.get() == expectedOperations &&
+                fillsOk.get() == expectedOperations &&
+                verifiesOk.get() == expectedOperations &&
                 freesOk.get() == expectedOperations &&
                 allocationFailures.get() == 0 &&
+                operationFailures.get() == 0 &&
                 freeFailures.get() == 0 &&
                 exceptions.isEmpty() &&
                 peakActiveWorkers.get() >= 2 &&
@@ -1624,28 +1702,33 @@ class MainActivity : Activity() {
             val elapsed = SystemClock.elapsedRealtime() - startedAt
             val report = buildString {
                 appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE ESTRESSE PROLONGADO DA MEMÓRIA NATIVA")
+                appendLine("TESTE DE CONCORRÊNCIA JNI REAL DA MEMÓRIA")
                 appendLine("================================================")
                 appendLine()
                 appendLine("CONFIGURAÇÃO")
                 appendLine("----------------------------------------")
+                appendLine("Biblioteca nativa carregada: ${if (runtimeLoaded) "SIM" else "NÃO"}")
                 appendLine("Workers solicitados: $workerCount")
                 appendLine("Ciclos por worker: $iterationsPerWorker")
-                appendLine("Tamanho variável por alocação: $minBlockBytes a $maxBlockBytes bytes")
-                appendLine("Operações esperadas: $expectedOperations alocações + $expectedOperations liberações")
-                appendLine("Pico teórico conservador (8 x 16 KB): ${workerCount * maxBlockBytes} bytes")
+                appendLine("Operações esperadas: $expectedOperations")
+                appendLine("Tamanhos dos blocos: ${blockSizes.first()} a ${blockSizes.last()} bytes")
+                appendLine("Chamadas: allocate / fillPattern / verifyPattern / free")
+                appendLine("Acesso: NativeRuntime direto, sem sincronização Kotlin do gerenciador")
                 appendLine()
                 appendLine("RESULTADOS")
                 appendLine("----------------------------------------")
                 appendLine("Estado inicial vazio: ${if (initialEmpty) "SIM" else "NÃO"}")
                 appendLine("Workers concluídos: $completedWorkers / $workerCount")
-                appendLine("Pico de workers ativos observado: ${peakActiveWorkers.get()}")
-                appendLine("Alocações concluídas: ${allocationsOk.get()} / $expectedOperations")
-                appendLine("Liberações concluídas: ${freesOk.get()} / $expectedOperations")
+                appendLine("Pico de workers simultaneamente ativos: ${peakActiveWorkers.get()}")
+                appendLine("Alocações JNI: ${allocationsOk.get()} / $expectedOperations")
+                appendLine("Gravações de padrão: ${fillsOk.get()} / $expectedOperations")
+                appendLine("Verificações de padrão: ${verifiesOk.get()} / $expectedOperations")
+                appendLine("Liberações JNI: ${freesOk.get()} / $expectedOperations")
                 appendLine("Falhas de alocação: ${allocationFailures.get()}")
+                appendLine("Falhas de gravação/verificação: ${operationFailures.get()}")
                 appendLine("Falhas de liberação: ${freeFailures.get()}")
-                appendLine("Exceções registradas: ${exceptions.size}")
-                appendLine("Blocos liberados na limpeza final: $cleanupCount")
+                appendLine("Blocos recuperados na limpeza: $cleanupCount")
+                appendLine("Endereços pendentes após limpeza: ${liveAddresses.size}")
                 appendLine("Memória final: $finalBytes bytes")
                 appendLine("Blocos finais: $finalBlocks")
                 appendLine("Tempo total: $elapsed ms")
@@ -1670,7 +1753,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
-                    if (approved) "Estresse prolongado da memória aprovado" else "Resultado do estresse prolongado",
+                    if (approved) "Concorrência JNI aprovada" else "Resultado da concorrência JNI",
                     report,
                     false
                 )
@@ -1871,47 +1954,6 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(if (approved) "Integridade da memória aprovada" else "Resultado do teste de integridade", report, false)
-            }
-        }.start()
-    }
-
-    // ==========================================
-    // TESTE DE CONCORRÊNCIA JNI DA MEMÓRIA NATIVA
-    // ==========================================
-
-    private fun testNativeMemoryConcurrencyJNI() {
-        if (analyzing) return
-
-        startLoading(
-            "Concorrência da memória nativa",
-            "Executando 8 workers simultâneos e 800 operações JNI. Aguarde."
-        )
-
-        Thread {
-            val report = try {
-                NativeMemoryConcurrencyTest.runTest()
-            } catch (e: Exception) {
-                "ERRO NO TESTE DE CONCORRÊNCIA\n\n" +
-                    (e.message ?: "Erro desconhecido.")
-            } catch (e: LinkageError) {
-                "ERRO JNI NO TESTE DE CONCORRÊNCIA\n\n" +
-                    (e.message ?: "Falha de ligação nativa.")
-            }
-
-            runOnUiThread {
-                if (!finishLoading()) return@runOnUiThread
-
-                val approved = report.contains("RESULTADO: APROVADO")
-
-                showReport(
-                    if (approved) {
-                        "Concorrência da memória aprovada"
-                    } else {
-                        "Resultado do teste de concorrência"
-                    },
-                    report,
-                    false
-                )
             }
         }.start()
     }
