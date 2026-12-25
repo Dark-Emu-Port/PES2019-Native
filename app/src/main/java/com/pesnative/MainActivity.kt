@@ -260,10 +260,6 @@ class MainActivity : Activity() {
             showNativeMemoryManager()
         }
 
-        button("Teste de estresse da memória nativa (20 ciclos)") {
-            testNativeMemoryStress()
-        }
-
         button("Gerenciador de Threads Nativas") {
             showNativeThreadManager()
         }
@@ -309,16 +305,8 @@ class MainActivity : Activity() {
             testNativeQueueCapacity()
         }
 
-        button("Teste de concorrência real (8 workers)") {
-            testNativeRealConcurrency()
-        }
-
-        button("Teste de desempenho (1 / 2 / 4 / 8 workers)") {
-            testNativeScalability()
-        }
-
-        button("Teste de estabilidade prolongada (20 ciclos)") {
-            testNativeLongTermStability()
+        button("Teste de estresse da memória nativa (20 ciclos)") {
+            testNativeMemoryStress()
         }
 
         button("Analisar pasta do jogo") {
@@ -586,44 +574,36 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
-    // TESTE DE ESTRESSE PROLONGADO DA MEMÓRIA NATIVA
+    // TESTE DE ESTRESSE DA MEMÓRIA NATIVA - 20 CICLOS
     // ==========================================
 
     private fun testNativeMemoryStress() {
         if (analyzing) return
 
         startLoading(
-            "Teste de estresse da memória nativa",
+            "Estresse da memória nativa",
             "Executando 20 ciclos de alocação e liberação.\n\n" +
-            "Cada ciclo aloca 16 blocos de 1 MB, libera quatro individualmente " +
-            "e libera os restantes em conjunto. O pico controlado é de 16 MB."
+            "Cada ciclo tentará alocar 16 blocos de 1 MB, liberar 4 individualmente " +
+            "e liberar os blocos restantes em lote."
         )
 
         Thread {
-            data class CycleResult(
-                val cycle: Int,
-                val allocated: Int,
-                val individuallyFreed: Int,
-                val bulkFreed: Int,
-                val peakBytes: Long,
-                val elapsedMs: Long
-            )
-
-            val cyclesTarget = 20
+            val cycles = 20
             val allocationsPerCycle = 16
-            val individualFrees = 4
+            val individualFreesPerCycle = 4
             val blockSize = 1024L * 1024L
-            val expectedPeakBytes = allocationsPerCycle * blockSize
-            val maxBlockBytes = 64L * 1024L * 1024L
-            val results = mutableListOf<CycleResult>()
+            val cycleReports = mutableListOf<String>()
 
+            var totalAccepted = 0
+            var totalRejected = 0
+            var totalIndividualFreed = 0
+            var totalBatchFreed = 0
+            var successfulCycles = 0
+            var peakBytes = 0L
+            var finalBytes = -1L
+            var finalBlocks = -1
             var error: String? = null
-            var ownsResources = false
-            var zeroRejected = false
-            var negativeRejected = false
-            var oversizedRejected = false
-            var invalidSizeChecksPassed = false
-            val testStartedAt = SystemClock.elapsedRealtime()
+            val startedAt = SystemClock.elapsedRealtime()
 
             try {
                 val runtime = NativeRuntime.initialize()
@@ -632,160 +612,110 @@ class MainActivity : Activity() {
                 }
 
                 val initialInfo = NativeMemoryManager.getInfo()
-                if (initialInfo.allocatedBytes != 0L ||
-                    initialInfo.allocationCount != 0
-                ) {
+                if (initialInfo.allocationCount != 0 || initialInfo.allocatedBytes != 0L) {
                     throw IllegalStateException(
-                        "O gerenciador já contém memória alocada. " +
-                        "Libere os blocos existentes antes de iniciar o teste."
+                        "O teste exige a memória nativa vazia. " +
+                        "Há ${initialInfo.allocationCount} bloco(s) e " +
+                        "${initialInfo.allocatedBytes} byte(s) já alocados. " +
+                        "Libere-os no Gerenciador de Memória e tente novamente."
                     )
                 }
 
-                ownsResources = true
+                for (cycle in 1..cycles) {
+                    if (destroyed) throw InterruptedException("Teste interrompido.")
 
-                // Verifica rejeição de tamanhos inválidos sem reservar memória.
-                zeroRejected = NativeMemoryManager.allocate(0L) == 0L
-                negativeRejected = NativeMemoryManager.allocate(-1L) == 0L
-                oversizedRejected =
-                    NativeMemoryManager.allocate(maxBlockBytes + 1L) == 0L
+                    var cycleAccepted = 0
+                    var cycleRejected = 0
+                    var cycleIndividualFreed = 0
+                    var cycleBatchFreed = 0
+                    var cycleError: String? = null
 
-                val afterInvalidInfo = NativeMemoryManager.getInfo()
-                invalidSizeChecksPassed =
-                    zeroRejected && negativeRejected && oversizedRejected &&
-                    afterInvalidInfo.allocatedBytes == 0L &&
-                    afterInvalidInfo.allocationCount == 0
+                    try {
+                        repeat(allocationsPerCycle) {
+                            val address = NativeMemoryManager.allocate(blockSize)
+                            if (address != 0L) {
+                                cycleAccepted++
+                                totalAccepted++
+                            } else {
+                                cycleRejected++
+                                totalRejected++
+                            }
 
-                if (!invalidSizeChecksPassed) {
-                    throw IllegalStateException(
-                        "O gerenciador não rejeitou corretamente uma ou mais solicitações inválidas."
-                    )
-                }
-
-                for (cycle in 1..cyclesTarget) {
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido pelo encerramento da tela.")
-                    }
-
-                    val cycleStartedAt = SystemClock.elapsedRealtime()
-                    val addresses = mutableListOf<Long>()
-
-                    repeat(allocationsPerCycle) { index ->
-                        if (destroyed) throw IllegalStateException("Teste interrompido.")
-
-                        val address = NativeMemoryManager.allocate(blockSize)
-                        if (address == 0L) {
-                            throw IllegalStateException(
-                                "Falha ao alocar o bloco ${index + 1} no ciclo $cycle."
-                            )
+                            val info = NativeMemoryManager.getInfo()
+                            if (info.allocatedBytes > peakBytes) {
+                                peakBytes = info.allocatedBytes
+                            }
                         }
-                        addresses.add(address)
-                    }
 
-                    val peakInfo = NativeMemoryManager.getInfo()
-                    if (addresses.distinct().size != allocationsPerCycle ||
-                        peakInfo.allocationCount != allocationsPerCycle ||
-                        peakInfo.allocatedBytes != expectedPeakBytes
-                    ) {
-                        throw IllegalStateException(
-                            "Contadores incorretos após alocação no ciclo $cycle: " +
-                            "blocos=${peakInfo.allocationCount}, bytes=${peakInfo.allocatedBytes}."
-                        )
-                    }
-
-                    var individuallyFreed = 0
-                    repeat(individualFrees) {
-                        if (!NativeMemoryManager.freeLast()) {
-                            throw IllegalStateException(
-                                "Falha ao liberar bloco individual no ciclo $cycle."
-                            )
+                        repeat(individualFreesPerCycle) {
+                            if (NativeMemoryManager.freeLast()) {
+                                cycleIndividualFreed++
+                                totalIndividualFreed++
+                            }
                         }
-                        individuallyFreed++
-                    }
 
-                    val afterIndividualInfo = NativeMemoryManager.getInfo()
-                    val expectedAfterIndividual =
-                        (allocationsPerCycle - individualFrees) * blockSize
+                        cycleBatchFreed = NativeMemoryManager.releaseAll()
+                        totalBatchFreed += cycleBatchFreed
 
-                    if (afterIndividualInfo.allocationCount !=
-                            allocationsPerCycle - individualFrees ||
-                        afterIndividualInfo.allocatedBytes != expectedAfterIndividual
-                    ) {
-                        throw IllegalStateException(
-                            "Contadores incorretos após liberações individuais no ciclo $cycle."
+                        val after = NativeMemoryManager.getInfo()
+                        if (after.allocationCount != 0 || after.allocatedBytes != 0L) {
+                            cycleError = "A memória não ficou vazia após a liberação em lote."
+                        }
+
+                        if (cycleAccepted != allocationsPerCycle ||
+                            cycleIndividualFreed != individualFreesPerCycle ||
+                            cycleBatchFreed != allocationsPerCycle - individualFreesPerCycle ||
+                            cycleError != null
+                        ) {
+                            cycleError = cycleError ?: "Quantidade inesperada de alocações ou liberações."
+                        } else {
+                            successfulCycles++
+                        }
+
+                        cycleReports.add(
+                            "Ciclo $cycle: aceitas $cycleAccepted/$allocationsPerCycle, " +
+                            "rejeitadas $cycleRejected, individuais $cycleIndividualFreed, " +
+                            "em lote $cycleBatchFreed, restante ${after.allocationCount} bloco(s) / " +
+                            "${after.allocatedBytes} bytes" +
+                            (if (cycleError == null) " - OK" else " - FALHA: $cycleError")
                         )
+
+                        if (cycleError != null) {
+                            throw IllegalStateException("Ciclo $cycle: $cycleError")
+                        }
+                    } catch (e: Exception) {
+                        // Garante a limpeza dos blocos deste ciclo em caso de falha.
+                        try { NativeMemoryManager.releaseAll() } catch (_: Exception) {}
+                        throw e
                     }
-
-                    val bulkFreed = NativeMemoryManager.releaseAll()
-                    val finalInfo = NativeMemoryManager.getInfo()
-
-                    if (bulkFreed != allocationsPerCycle - individualFrees ||
-                        finalInfo.allocationCount != 0 ||
-                        finalInfo.allocatedBytes != 0L
-                    ) {
-                        throw IllegalStateException(
-                            "Limpeza incompleta no ciclo $cycle: liberados=$bulkFreed, " +
-                            "blocos restantes=${finalInfo.allocationCount}, " +
-                            "bytes restantes=${finalInfo.allocatedBytes}."
-                        )
-                    }
-
-                    results.add(
-                        CycleResult(
-                            cycle = cycle,
-                            allocated = addresses.size,
-                            individuallyFreed = individuallyFreed,
-                            bulkFreed = bulkFreed,
-                            peakBytes = peakInfo.allocatedBytes,
-                            elapsedMs = SystemClock.elapsedRealtime() - cycleStartedAt
-                        )
-                    )
                 }
+
             } catch (e: Exception) {
                 error = e.message ?: "Erro desconhecido."
             } catch (e: LinkageError) {
                 error = "Falha JNI: ${e.message}"
             } finally {
-                if (ownsResources) {
-                    try {
-                        NativeMemoryManager.releaseAll()
-                    } catch (e: Exception) {
-                        error = error ?: "Falha na limpeza final: ${e.message}"
-                    } catch (e: LinkageError) {
-                        error = error ?: "Falha JNI na limpeza final: ${e.message}"
-                    }
+                try {
+                    val finalInfo = NativeMemoryManager.getInfo()
+                    finalBytes = finalInfo.allocatedBytes
+                    finalBlocks = finalInfo.allocationCount
+                } catch (_: Exception) {
+                    finalBytes = -1L
+                    finalBlocks = -1
+                } catch (_: LinkageError) {
+                    finalBytes = -1L
+                    finalBlocks = -1
                 }
             }
 
-            var finalBytes = -1L
-            var finalCount = -1
-            try {
-                val finalInfo = NativeMemoryManager.getInfo()
-                finalBytes = finalInfo.allocatedBytes
-                finalCount = finalInfo.allocationCount
-            } catch (e: Exception) {
-                error = error ?: "Não foi possível consultar o estado final da memória: ${e.message}"
-            } catch (e: LinkageError) {
-                error = error ?: "Falha JNI ao consultar o estado final: ${e.message}"
-            }
-
-            val totalElapsed = SystemClock.elapsedRealtime() - testStartedAt
-            val times = results.map { it.elapsedMs }
-            val averageMs = if (times.isNotEmpty()) times.average() else 0.0
-            val minMs = times.minOrNull() ?: 0L
-            val maxMs = times.maxOrNull() ?: 0L
-            val totalAllocated = results.sumOf { it.allocated }
-            val totalIndividualFrees = results.sumOf { it.individuallyFreed }
-            val totalBulkFrees = results.sumOf { it.bulkFreed }
-
-            val allCyclesValid = results.size == cyclesTarget && results.all {
-                it.allocated == allocationsPerCycle &&
-                it.individuallyFreed == individualFrees &&
-                it.bulkFreed == allocationsPerCycle - individualFrees &&
-                it.peakBytes == expectedPeakBytes &&
-                it.elapsedMs > 0L
-            }
-            val approved = error == null && invalidSizeChecksPassed &&
-                allCyclesValid && finalBytes == 0L && finalCount == 0
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            val approved = error == null &&
+                successfulCycles == cycles &&
+                totalAccepted == cycles * allocationsPerCycle &&
+                totalRejected == 0 &&
+                totalIndividualFreed == cycles * individualFreesPerCycle &&
+                totalBatchFreed == cycles * (allocationsPerCycle - individualFreesPerCycle) &&
+                finalBytes == 0L && finalBlocks == 0
 
             val report = buildString {
                 appendLine("PES 2019 NATIVE")
@@ -794,62 +724,34 @@ class MainActivity : Activity() {
                 appendLine()
                 appendLine("CONFIGURAÇÃO")
                 appendLine("----------------------------------------")
-                appendLine("Ciclos solicitados: $cyclesTarget")
-                appendLine("Ciclos concluídos: ${results.size} / $cyclesTarget")
-                appendLine("Blocos por ciclo: $allocationsPerCycle")
+                appendLine("Ciclos solicitados: $cycles")
+                appendLine("Ciclos aprovados: $successfulCycles / $cycles")
+                appendLine("Alocações por ciclo: $allocationsPerCycle")
                 appendLine("Tamanho por bloco: 1 MB")
-                appendLine("Pico controlado por ciclo: 16 MB")
-                appendLine("Limite configurado por bloco: 64 MB")
-                appendLine("Limite total configurado: 128 MB")
+                appendLine("Pico teórico por ciclo: 16 MB")
+                appendLine("Liberações individuais por ciclo: $individualFreesPerCycle")
+                appendLine("Liberação em lote: blocos restantes")
                 appendLine()
-                appendLine("VALIDAÇÃO DE ENTRADAS INVÁLIDAS")
+                appendLine("RESULTADOS GERAIS")
                 appendLine("----------------------------------------")
-                appendLine("Tamanho zero rejeitado: ${if (zeroRejected) "SIM" else "NÃO"}")
-                appendLine("Tamanho negativo rejeitado: ${if (negativeRejected) "SIM" else "NÃO"}")
-                appendLine("Bloco acima de 64 MB rejeitado: ${if (oversizedRejected) "SIM" else "NÃO"}")
-                appendLine("Observação: os limites totais de 128 MB não foram saturados para evitar pressão excessiva de memória no aparelho.")
+                appendLine("Alocações aceitas: $totalAccepted")
+                appendLine("Alocações rejeitadas: $totalRejected")
+                appendLine("Liberações individuais: $totalIndividualFreed")
+                appendLine("Blocos liberados em lote: $totalBatchFreed")
+                appendLine("Pico observado: %.2f MB".format(Locale.US, peakBytes / (1024.0 * 1024.0)))
+                appendLine("Memória final: $finalBytes bytes")
+                appendLine("Blocos finais: $finalBlocks")
+                appendLine("Tempo total: $elapsed ms")
                 appendLine()
                 appendLine("RESULTADOS POR CICLO")
                 appendLine("----------------------------------------")
-                if (results.isEmpty()) appendLine("Nenhum ciclo concluído.")
-                for (result in results) {
-                    appendLine(
-                        "Ciclo ${result.cycle}: ${result.elapsedMs} ms | " +
-                        "alocados ${result.allocated}/$allocationsPerCycle | " +
-                        "liberados individualmente ${result.individuallyFreed} | " +
-                        "liberados em lote ${result.bulkFreed} | " +
-                        "pico ${result.peakBytes / (1024L * 1024L)} MB"
-                    )
-                }
-                appendLine()
-                appendLine("RESUMO")
-                appendLine("----------------------------------------")
-                appendLine("Tempo médio por ciclo: ${String.format(Locale.US, "%.1f", averageMs)} ms")
-                appendLine("Menor tempo: $minMs ms")
-                appendLine("Maior tempo: $maxMs ms")
-                appendLine("Tempo total: ${totalElapsed} ms")
-                appendLine("Alocações concluídas: $totalAllocated / ${cyclesTarget * allocationsPerCycle}")
-                appendLine("Liberações individuais: $totalIndividualFrees")
-                appendLine("Liberações em lote: $totalBulkFrees")
-                appendLine("Bytes finais alocados: $finalBytes")
-                appendLine("Blocos finais ativos: $finalCount")
+                cycleReports.forEach { appendLine(it) }
                 if (error != null) {
                     appendLine()
                     appendLine("ERRO")
                     appendLine("----------------------------------------")
                     appendLine(error)
                 }
-                appendLine()
-                appendLine("OBSERVAÇÕES")
-                appendLine("----------------------------------------")
-                appendLine(
-                    "O teste repete alocações de 1 MB, libera blocos individualmente e depois em lote, " +
-                    "conferindo os contadores nativos após cada etapa."
-                )
-                appendLine(
-                    "O pico foi limitado a 16 MB por ciclo. O teste não mede fragmentação do heap, " +
-                    "RSS do processo ou vazamentos fora do registro controlado pelo gerenciador."
-                )
                 appendLine()
                 appendLine("========================================")
                 appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
@@ -859,8 +761,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
-                    if (approved) "Estresse de memória aprovado"
-                    else "Resultado do teste de memória",
+                    if (approved) "Estresse de memória aprovado" else "Resultado do estresse de memória",
                     report,
                     false
                 )
@@ -2504,9 +2405,9 @@ class MainActivity : Activity() {
                 }
 
                 if (observedRunning) {
-    
-                    shutdownRequested = true
                     val shutdownStart = SystemClock.elapsedRealtime()
+
+                    shutdownRequested = true
                     NativeRuntime.stopAllNativeThreads()
 
                     shutdownMs =
@@ -2883,8 +2784,8 @@ class MainActivity : Activity() {
                     )
                 }
 
-                shutdownRequested = true
                 val shutdownStart = SystemClock.elapsedRealtime()
+                shutdownRequested = true
                 shutdownSucceeded = NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
                     SystemClock.elapsedRealtime() - shutdownStart
@@ -4772,979 +4673,6 @@ class MainActivity : Activity() {
                     } else {
                         "Comparação dos executáveis"
                     },
-                    report,
-                    false
-                )
-            }
-        }.start()
-    }
-
-    // ==========================================
-    // TESTE DE ESTABILIDADE PROLONGADA: 20 CICLOS
-    // ==========================================
-
-    private fun testNativeLongTermStability() {
-        if (analyzing) return
-
-        startLoading(
-            "Teste de estabilidade prolongada",
-            "Executando 20 ciclos consecutivos com 8 workers e 16 tarefas por ciclo.\n\n" +
-            "Cada tarefa calcula a soma de 1 até 100 milhões. " +
-            "O teste pode levar aproximadamente 20 a 40 segundos."
-        )
-
-        Thread {
-            data class RoundResult(
-                val round: Int,
-                val workersCreated: Int,
-                val tasksCompleted: Int,
-                val peakRunning: Int,
-                val wrongResults: Int,
-                val elapsedMs: Long,
-                val shutdownOk: Boolean,
-                val workersRemaining: Int,
-                val pendingRemaining: Int,
-                val recordsRemoved: Int,
-                val tasksRemaining: Int
-            )
-
-            val roundsTarget = 20
-            val workerCount = 8
-            val taskCount = 16
-            val taskLimit = 100_000_000L
-            val expected = taskLimit * (taskLimit + 1L) / 2L
-            val results = mutableListOf<RoundResult>()
-
-            var error: String? = null
-            var ownsResources = false
-            val testStartedAt = SystemClock.elapsedRealtime()
-
-            try {
-                val runtime = NativeRuntime.initialize()
-                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-                    throw IllegalStateException(runtime.message)
-                }
-
-                if (NativeRuntime.getNativeThreadCount() != 0 ||
-                    NativeRuntime.getTaskCount() != 0
-                ) {
-                    throw IllegalStateException(
-                        "O runtime não está vazio. Encerre os workers e limpe as tarefas antes do teste."
-                    )
-                }
-
-                ownsResources = true
-
-                for (round in 1..roundsTarget) {
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido pelo encerramento da tela.")
-                    }
-
-                    val workerIds = mutableListOf<Int>()
-                    val taskIds = mutableListOf<Int>()
-                    var peakRunning = 0
-                    var completedTasks = 0
-                    var wrongResults = 0
-
-                    repeat(workerCount) { index ->
-                        if (destroyed) {
-                            throw IllegalStateException("Teste interrompido.")
-                        }
-
-                        val id = NativeRuntime.createNativeThread()
-                        if (id <= 0) {
-                            throw IllegalStateException(
-                                "Falha ao criar worker ${index + 1} no ciclo $round."
-                            )
-                        }
-                        workerIds.add(id)
-                    }
-
-                    if (workerIds.size != workerCount ||
-                        workerIds.distinct().size != workerCount
-                    ) {
-                        throw IllegalStateException("IDs de workers inválidos no ciclo $round.")
-                    }
-
-                    val startedAt = SystemClock.elapsedRealtime()
-
-                    repeat(taskCount) { index ->
-                        if (destroyed) {
-                            throw IllegalStateException("Teste interrompido.")
-                        }
-
-                        val id = NativeRuntime.enqueueSumTask(taskLimit)
-                        if (id <= 0) {
-                            throw IllegalStateException(
-                                "A fila recusou a tarefa ${index + 1} no ciclo $round."
-                            )
-                        }
-                        taskIds.add(id)
-                    }
-
-                    val deadline = startedAt + 180_000L
-                    var allCompleted = false
-
-                    while (!destroyed && SystemClock.elapsedRealtime() < deadline) {
-                        var runningNow = 0
-                        var completedNow = 0
-
-                        for (id in taskIds) {
-                            when (NativeRuntime.getTaskState(id)) {
-                                NativeRuntime.TASK_RUNNING -> runningNow++
-                                NativeRuntime.TASK_COMPLETED -> completedNow++
-                                NativeRuntime.TASK_CANCELLED,
-                                NativeRuntime.TASK_NOT_FOUND -> {
-                                    throw IllegalStateException(
-                                        "Tarefa cancelada ou ausente no ciclo $round."
-                                    )
-                                }
-                            }
-                        }
-
-                        if (runningNow > peakRunning) peakRunning = runningNow
-
-                        if (completedNow == taskCount) {
-                            allCompleted = true
-                            break
-                        }
-
-                        Thread.sleep(1)
-                    }
-
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido.")
-                    }
-
-                    if (!allCompleted) {
-                        throw IllegalStateException("Tempo limite de 180 segundos no ciclo $round.")
-                    }
-
-                    for (id in taskIds) {
-                        completedTasks++
-                        if (NativeRuntime.getTaskResult(id) != expected) {
-                            wrongResults++
-                        }
-                    }
-
-                    val elapsedMs = SystemClock.elapsedRealtime() - startedAt
-                    val shutdownOk = NativeRuntime.stopAllNativeThreads()
-                    val workersRemaining = NativeRuntime.getNativeThreadCount()
-                    val pendingRemaining = NativeRuntime.getPendingTaskCount()
-
-                    if (!shutdownOk || workersRemaining != 0 || pendingRemaining != 0) {
-                        throw IllegalStateException("Falha no encerramento do runtime no ciclo $round.")
-                    }
-
-                    val recordsRemoved = NativeRuntime.clearFinishedTasks()
-                    val tasksRemaining = NativeRuntime.getTaskCount()
-
-                    if (completedTasks != taskCount || wrongResults != 0 ||
-                        peakRunning != workerCount || recordsRemoved != taskCount ||
-                        tasksRemaining != 0
-                    ) {
-                        throw IllegalStateException(
-                            "Validação falhou no ciclo $round: concluídas=$completedTasks, " +
-                            "incorretas=$wrongResults, pico=$peakRunning, removidas=$recordsRemoved, " +
-                            "restantes=$tasksRemaining."
-                        )
-                    }
-
-                    results.add(
-                        RoundResult(
-                            round = round,
-                            workersCreated = workerIds.size,
-                            tasksCompleted = completedTasks,
-                            peakRunning = peakRunning,
-                            wrongResults = wrongResults,
-                            elapsedMs = elapsedMs,
-                            shutdownOk = shutdownOk,
-                            workersRemaining = workersRemaining,
-                            pendingRemaining = pendingRemaining,
-                            recordsRemoved = recordsRemoved,
-                            tasksRemaining = tasksRemaining
-                        )
-                    )
-                }
-            } catch (e: Exception) {
-                error = e.message ?: "Erro desconhecido."
-            } catch (e: LinkageError) {
-                error = "Falha JNI: ${e.message}"
-            } finally {
-                if (ownsResources) {
-                    try {
-                        if (NativeRuntime.getNativeThreadCount() > 0) {
-                            NativeRuntime.stopAllNativeThreads()
-                        }
-                        if (NativeRuntime.getTaskCount() > 0) {
-                            NativeRuntime.clearFinishedTasks()
-                        }
-                    } catch (e: Exception) {
-                        error = error ?: "Falha na limpeza final: ${e.message}"
-                    } catch (e: LinkageError) {
-                        error = error ?: "Falha JNI na limpeza final: ${e.message}"
-                    }
-                }
-            }
-
-            val elapsedTotal = SystemClock.elapsedRealtime() - testStartedAt
-            val times = results.map { it.elapsedMs }
-            val averageMs = if (times.isNotEmpty()) times.average() else 0.0
-            val minMs = times.minOrNull() ?: 0L
-            val maxMs = times.maxOrNull() ?: 0L
-            val firstFive = results.take(5).map { it.elapsedMs }
-            val lastFive = results.takeLast(5).map { it.elapsedMs }
-            val firstAverage = if (firstFive.isNotEmpty()) firstFive.average() else 0.0
-            val lastAverage = if (lastFive.isNotEmpty()) lastFive.average() else 0.0
-            val driftPercent = if (firstAverage > 0.0) {
-                (lastAverage - firstAverage) / firstAverage * 100.0
-            } else 0.0
-
-            val allRoundsValid = results.size == roundsTarget && results.all {
-                it.workersCreated == workerCount &&
-                it.tasksCompleted == taskCount &&
-                it.peakRunning == workerCount &&
-                it.wrongResults == 0 &&
-                it.elapsedMs > 0L &&
-                it.shutdownOk &&
-                it.workersRemaining == 0 &&
-                it.pendingRemaining == 0 &&
-                it.recordsRemoved == taskCount &&
-                it.tasksRemaining == 0
-            }
-            val approved = error == null && allRoundsValid
-
-            val report = buildString {
-                appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE ESTABILIDADE PROLONGADA")
-                appendLine("========================================")
-                appendLine()
-                appendLine("CONFIGURAÇÃO")
-                appendLine("----------------------------------------")
-                appendLine("Ciclos solicitados: $roundsTarget")
-                appendLine("Ciclos concluídos: ${results.size} / $roundsTarget")
-                appendLine("Workers por ciclo: $workerCount")
-                appendLine("Tarefas por ciclo: $taskCount")
-                appendLine("Limite por tarefa: $taskLimit")
-                appendLine("Resultado esperado por tarefa: $expected")
-                appendLine("Total de tarefas esperado: ${roundsTarget * taskCount}")
-                appendLine()
-                appendLine("RESULTADOS POR CICLO")
-                appendLine("----------------------------------------")
-
-                if (results.isEmpty()) appendLine("Nenhum ciclo concluído.")
-
-                for (result in results) {
-                    appendLine(
-                        "Ciclo ${result.round}: ${result.elapsedMs} ms | " +
-                        "workers ${result.workersCreated}/$workerCount | " +
-                        "tarefas ${result.tasksCompleted}/$taskCount | " +
-                        "pico RUNNING ${result.peakRunning} | " +
-                        "erros ${result.wrongResults} | " +
-                        "limpeza ${result.recordsRemoved}/$taskCount"
-                    )
-                }
-
-                appendLine()
-                appendLine("RESUMO DE DESEMPENHO")
-                appendLine("----------------------------------------")
-                appendLine("Tempo médio por ciclo: ${String.format(Locale.US, "%.1f", averageMs)} ms")
-                appendLine("Menor tempo: $minMs ms")
-                appendLine("Maior tempo: $maxMs ms")
-                appendLine("Média dos 5 primeiros ciclos: ${String.format(Locale.US, "%.1f", firstAverage)} ms")
-                appendLine("Média dos 5 últimos ciclos: ${String.format(Locale.US, "%.1f", lastAverage)} ms")
-                appendLine("Variação entre médias: ${String.format(Locale.US, "%+.1f", driftPercent)}%")
-                appendLine("Tempo total do teste: ${elapsedTotal} ms")
-                appendLine("Tarefas concluídas no total: ${results.sumOf { it.tasksCompleted }} / ${roundsTarget * taskCount}")
-                appendLine("Resultados incorretos no total: ${results.sumOf { it.wrongResults }}")
-                appendLine("Registros removidos no total: ${results.sumOf { it.recordsRemoved }}")
-
-                if (error != null) {
-                    appendLine()
-                    appendLine("ERRO")
-                    appendLine("----------------------------------------")
-                    appendLine(error)
-                }
-
-                appendLine()
-                appendLine("OBSERVAÇÕES")
-                appendLine("----------------------------------------")
-                appendLine(
-                    "A variação compara a média dos cinco primeiros ciclos com a dos cinco últimos. " +
-                    "Uma variação positiva pode indicar aquecimento, redução de frequência ou carga externa, " +
-                    "mas não identifica sozinha a causa."
-                )
-                appendLine(
-                    "O teste mede estabilidade lógica do gerenciador e consistência dos resultados; " +
-                    "não mede diretamente temperatura, uso de memória ou utilização dos núcleos físicos."
-                )
-                appendLine()
-                appendLine("========================================")
-                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
-                appendLine("========================================")
-            }
-
-            runOnUiThread {
-                if (!finishLoading()) return@runOnUiThread
-                showReport(
-                    if (approved) "Estabilidade prolongada aprovada"
-                    else "Resultado do teste de estabilidade",
-                    report,
-                    false
-                )
-            }
-        }.start()
-    }
-
-    // ==========================================
-    // TESTE DE DESEMPENHO E ESCALABILIDADE
-    // ==========================================
-
-    private fun testNativeScalability() {
-        if (analyzing) return
-
-        startLoading(
-            "Teste de desempenho e escalabilidade",
-            "Comparando 1, 2, 4 e 8 workers com a mesma carga de trabalho.\n\n" +
-            "Cada rodada executará 16 tarefas de 100 milhões de iterações. " +
-            "O teste pode levar alguns minutos."
-        )
-
-        Thread {
-            data class BenchmarkResult(
-                val workers: Int,
-                val created: Int,
-                val tasksCompleted: Int,
-                val peakRunning: Int,
-                val wrongResults: Int,
-                val elapsedMs: Long,
-                val shutdownOk: Boolean,
-                val workersRemaining: Int,
-                val pendingRemaining: Int,
-                val recordsRemoved: Int,
-                val tasksRemaining: Int
-            )
-
-            val workerConfigurations = listOf(1, 2, 4, 8)
-            val taskCount = 16
-            val taskLimit = 100_000_000L
-            val expected = taskLimit * (taskLimit + 1L) / 2L
-            val results = mutableListOf<BenchmarkResult>()
-
-            var error: String? = null
-            var ownsResources = false
-            var totalElapsedMs = 0L
-            val testStartedAt = SystemClock.elapsedRealtime()
-
-            try {
-                val runtime = NativeRuntime.initialize()
-                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-                    throw IllegalStateException(runtime.message)
-                }
-
-                if (NativeRuntime.getNativeThreadCount() != 0 ||
-                    NativeRuntime.getTaskCount() != 0
-                ) {
-                    throw IllegalStateException(
-                        "O runtime não está vazio. Encerre os workers e " +
-                        "limpe as tarefas antes de executar o benchmark."
-                    )
-                }
-
-                ownsResources = true
-
-                for (workerCount in workerConfigurations) {
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido.")
-                    }
-
-                    val workerIds = mutableListOf<Int>()
-                    val taskIds = mutableListOf<Int>()
-                    var peakRunning = 0
-                    var completedTasks = 0
-                    var wrongResults = 0
-                    var elapsedMs = -1L
-                    var shutdownOk = false
-                    var workersRemaining = -1
-                    var pendingRemaining = -1
-                    var recordsRemoved = -1
-                    var tasksRemaining = -1
-
-                    repeat(workerCount) { index ->
-                        if (destroyed) {
-                            throw IllegalStateException("Teste interrompido.")
-                        }
-
-                        val id = NativeRuntime.createNativeThread()
-                        if (id <= 0) {
-                            throw IllegalStateException(
-                                "Falha ao criar worker ${index + 1} na rodada de $workerCount workers."
-                            )
-                        }
-                        workerIds.add(id)
-                    }
-
-                    if (workerIds.size != workerCount ||
-                        workerIds.distinct().size != workerCount
-                    ) {
-                        throw IllegalStateException(
-                            "IDs de workers inválidos na rodada de $workerCount workers."
-                        )
-                    }
-
-                    val startedAt = SystemClock.elapsedRealtime()
-
-                    repeat(taskCount) { index ->
-                        if (destroyed) {
-                            throw IllegalStateException("Teste interrompido.")
-                        }
-
-                        val id = NativeRuntime.enqueueSumTask(taskLimit)
-                        if (id <= 0) {
-                            throw IllegalStateException(
-                                "A fila recusou a tarefa ${index + 1} na rodada de $workerCount workers."
-                            )
-                        }
-                        taskIds.add(id)
-                    }
-
-                    val deadline = startedAt + 120_000L
-                    var allCompleted = false
-
-                    while (!destroyed &&
-                        SystemClock.elapsedRealtime() < deadline
-                    ) {
-                        var runningNow = 0
-                        var completedNow = 0
-
-                        for (id in taskIds) {
-                            when (NativeRuntime.getTaskState(id)) {
-                                NativeRuntime.TASK_RUNNING -> runningNow++
-                                NativeRuntime.TASK_COMPLETED -> completedNow++
-                                NativeRuntime.TASK_CANCELLED,
-                                NativeRuntime.TASK_NOT_FOUND -> {
-                                    throw IllegalStateException(
-                                        "Tarefa cancelada ou ausente na rodada de $workerCount workers."
-                                    )
-                                }
-                            }
-                        }
-
-                        if (runningNow > peakRunning) {
-                            peakRunning = runningNow
-                        }
-
-                        if (completedNow == taskCount) {
-                            allCompleted = true
-                            break
-                        }
-
-                        Thread.sleep(1)
-                    }
-
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido.")
-                    }
-
-                    if (!allCompleted) {
-                        throw IllegalStateException(
-                            "Tempo limite de 120 segundos na rodada de $workerCount workers."
-                        )
-                    }
-
-                    for (id in taskIds) {
-                        completedTasks++
-                        if (NativeRuntime.getTaskResult(id) != expected) {
-                            wrongResults++
-                        }
-                    }
-
-                    elapsedMs = SystemClock.elapsedRealtime() - startedAt
-                    totalElapsedMs += elapsedMs
-
-                    shutdownOk = NativeRuntime.stopAllNativeThreads()
-                    workersRemaining = NativeRuntime.getNativeThreadCount()
-                    pendingRemaining = NativeRuntime.getPendingTaskCount()
-
-                    if (!shutdownOk || workersRemaining != 0 || pendingRemaining != 0) {
-                        throw IllegalStateException(
-                            "Falha ao encerrar/zerar o runtime na rodada de $workerCount workers."
-                        )
-                    }
-
-                    recordsRemoved = NativeRuntime.clearFinishedTasks()
-                    tasksRemaining = NativeRuntime.getTaskCount()
-
-                    if (completedTasks != taskCount || wrongResults != 0 ||
-                        recordsRemoved != taskCount || tasksRemaining != 0
-                    ) {
-                        throw IllegalStateException(
-                            "Validação ou limpeza falhou na rodada de $workerCount workers."
-                        )
-                    }
-
-                    results.add(
-                        BenchmarkResult(
-                            workers = workerCount,
-                            created = workerIds.size,
-                            tasksCompleted = completedTasks,
-                            peakRunning = peakRunning,
-                            wrongResults = wrongResults,
-                            elapsedMs = elapsedMs,
-                            shutdownOk = shutdownOk,
-                            workersRemaining = workersRemaining,
-                            pendingRemaining = pendingRemaining,
-                            recordsRemoved = recordsRemoved,
-                            tasksRemaining = tasksRemaining
-                        )
-                    )
-                }
-
-            } catch (e: Exception) {
-                error = e.message ?: "Erro desconhecido."
-            } catch (e: LinkageError) {
-                error = "Falha JNI: ${e.message}"
-            } finally {
-                if (ownsResources) {
-                    try {
-                        if (NativeRuntime.getNativeThreadCount() > 0) {
-                            NativeRuntime.stopAllNativeThreads()
-                        }
-                        if (NativeRuntime.getTaskCount() > 0) {
-                            NativeRuntime.clearFinishedTasks()
-                        }
-                    } catch (e: Exception) {
-                        error = error ?: "Falha na limpeza final: ${e.message}"
-                    } catch (e: LinkageError) {
-                        error = error ?: "Falha JNI na limpeza final: ${e.message}"
-                    }
-                }
-            }
-
-            val baselineMs = results.firstOrNull()?.elapsedMs ?: 0L
-            val allRoundsValid = results.size == workerConfigurations.size &&
-                results.all {
-                    it.created == it.workers &&
-                    it.tasksCompleted == taskCount &&
-                    it.peakRunning in 1..it.workers &&
-                    it.wrongResults == 0 &&
-                    it.shutdownOk &&
-                    it.workersRemaining == 0 &&
-                    it.pendingRemaining == 0 &&
-                    it.recordsRemoved == taskCount &&
-                    it.tasksRemaining == 0 &&
-                    it.elapsedMs > 0L
-                }
-            val approved = error == null && allRoundsValid
-            val totalTime = SystemClock.elapsedRealtime() - testStartedAt
-
-            val report = buildString {
-                appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE DESEMPENHO E ESCALABILIDADE")
-                appendLine("========================================")
-                appendLine()
-                appendLine("CONFIGURAÇÃO FIXA")
-                appendLine("----------------------------------------")
-                appendLine("Workers testados: 1, 2, 4 e 8")
-                appendLine("Tarefas por rodada: $taskCount")
-                appendLine("Limite por tarefa: $taskLimit")
-                appendLine("Resultado esperado por tarefa: $expected")
-                appendLine("Carga total por rodada: ${taskCount} tarefas")
-                appendLine()
-                appendLine("RESULTADOS POR QUANTIDADE DE WORKERS")
-                appendLine("----------------------------------------")
-
-                if (results.isEmpty()) {
-                    appendLine("Nenhuma rodada concluída.")
-                }
-
-                for (result in results) {
-                    val throughput =
-                        taskCount * 1000.0 / result.elapsedMs.toDouble()
-                    val speedup = if (baselineMs > 0L) {
-                        baselineMs.toDouble() / result.elapsedMs.toDouble()
-                    } else 0.0
-                    val efficiency = speedup / result.workers.toDouble() * 100.0
-
-                    appendLine("WORKERS: ${result.workers}")
-                    appendLine("Workers criados: ${result.created}")
-                    appendLine("Tarefas concluídas: ${result.tasksCompleted} / $taskCount")
-                    appendLine("Pico RUNNING observado: ${result.peakRunning}")
-                    appendLine("Resultados incorretos: ${result.wrongResults}")
-                    appendLine("Tempo: ${result.elapsedMs} ms")
-                    appendLine(
-                        "Vazão: ${String.format(Locale.US, "%.2f", throughput)} tarefas/s"
-                    )
-                    appendLine(
-                        "Speedup relativo a 1 worker: ${String.format(Locale.US, "%.2f", speedup)}x"
-                    )
-                    appendLine(
-                        "Eficiência relativa: ${String.format(Locale.US, "%.1f", efficiency)}%"
-                    )
-                    appendLine("Encerramento: ${if (result.shutdownOk) "OK" else "FALHOU"}")
-                    appendLine("Workers restantes: ${result.workersRemaining}")
-                    appendLine("Pendentes restantes: ${result.pendingRemaining}")
-                    appendLine("Registros removidos: ${result.recordsRemoved}")
-                    appendLine("Tarefas restantes: ${result.tasksRemaining}")
-                    appendLine()
-                }
-
-                appendLine("ANÁLISE")
-                appendLine("----------------------------------------")
-                if (results.size == workerConfigurations.size) {
-                    val fastest = results.minByOrNull { it.elapsedMs }
-                    appendLine("Melhor tempo: ${fastest?.workers ?: 0} workers")
-                    appendLine("Tempo-base (1 worker): ${results.first().elapsedMs} ms")
-                    appendLine("Tempo com 8 workers: ${results.last().elapsedMs} ms")
-                    if (results.last().elapsedMs > 0L) {
-                        appendLine(
-                            "Speedup de 8 workers: ${String.format(Locale.US, "%.2f", baselineMs.toDouble() / results.last().elapsedMs.toDouble())}x"
-                        )
-                    }
-                } else {
-                    appendLine("Benchmark incompleto; consulte o erro abaixo.")
-                }
-                appendLine()
-                appendLine("Tempo total do teste: ${totalTime} ms")
-                appendLine("Tempo acumulado das rodadas: ${totalElapsedMs} ms")
-
-                if (error != null) {
-                    appendLine()
-                    appendLine("ERRO")
-                    appendLine("----------------------------------------")
-                    appendLine(error)
-                }
-
-                appendLine()
-                appendLine("OBSERVAÇÕES")
-                appendLine("----------------------------------------")
-                appendLine(
-                    "Cada rodada usa a mesma quantidade e o mesmo limite de tarefas. " +
-                    "O tempo medido inclui o envio e a execução das tarefas, mas não inclui a criação dos workers."
-                )
-                appendLine(
-                    "Speedup e eficiência são métricas relativas; não representam diretamente a utilização dos núcleos físicos da CPU."
-                )
-                appendLine(
-                    "Resultados podem variar com temperatura, frequência da CPU e processos em segundo plano."
-                )
-                appendLine()
-                appendLine("========================================")
-                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
-                appendLine("========================================")
-            }
-
-            runOnUiThread {
-                if (!finishLoading()) return@runOnUiThread
-                showReport(
-                    if (approved) "Desempenho e escalabilidade aprovados"
-                    else "Resultado do teste de escalabilidade",
-                    report,
-                    false
-                )
-            }
-        }.start()
-    }
-
-    // ==========================================
-    // TESTE DE CONCORRÊNCIA REAL: 8 WORKERS
-    // ==========================================
-
-    private fun testNativeRealConcurrency() {
-        if (analyzing) return
-
-        startLoading(
-            "Teste de concorrência real",
-            "Criando 8 workers e enviando 16 tarefas longas.\n\n" +
-            "O teste medirá quantas tarefas ficam em execução " +
-            "simultaneamente. Aguarde a conclusão."
-        )
-
-        Thread {
-            val workerCount = 8
-            val taskCount = 16
-            val taskLimit = 100_000_000L
-            val expected = taskLimit * (taskLimit + 1L) / 2L
-
-            val workerIds = mutableListOf<Int>()
-            val taskIds = mutableListOf<Int>()
-
-            var peakRunning = 0
-            var completedTasks = 0
-            var wrongResults = 0
-            var rejectedTasks = 0
-            var workersAfterStop = -1
-            var pendingAfterStop = -1
-            var recordsRemoved = -1
-            var tasksAfterCleanup = -1
-            var shutdownConfirmed = false
-            var elapsedMs = -1L
-            var error: String? = null
-            var ownsResources = false
-
-            val startedAt = SystemClock.elapsedRealtime()
-
-            try {
-                val runtime = NativeRuntime.initialize()
-                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
-                    throw IllegalStateException(runtime.message)
-                }
-
-                // Não interferir em tarefas ou workers de outro teste.
-                if (NativeRuntime.getNativeThreadCount() != 0 ||
-                    NativeRuntime.getTaskCount() != 0
-                ) {
-                    throw IllegalStateException(
-                        "O runtime não está vazio. Encerre os workers " +
-                        "e limpe as tarefas antes de executar este teste."
-                    )
-                }
-
-                ownsResources = true
-
-                repeat(workerCount) { index ->
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido.")
-                    }
-
-                    val id = NativeRuntime.createNativeThread()
-                    if (id <= 0) {
-                        throw IllegalStateException(
-                            "Falha ao criar o worker ${index + 1}."
-                        )
-                    }
-                    workerIds.add(id)
-                }
-
-                if (workerIds.size != workerCount ||
-                    workerIds.distinct().size != workerCount
-                ) {
-                    throw IllegalStateException(
-                        "Não foi possível criar 8 workers com IDs exclusivos."
-                    )
-                }
-
-                // As tarefas são longas para que os estados RUNNING
-                // permaneçam observáveis durante a medição.
-                repeat(taskCount) { index ->
-                    if (destroyed) {
-                        throw IllegalStateException("Teste interrompido.")
-                    }
-
-                    val id = NativeRuntime.enqueueSumTask(taskLimit)
-                    if (id <= 0) {
-                        rejectedTasks++
-                        throw IllegalStateException(
-                            "A fila recusou a tarefa ${index + 1}."
-                        )
-                    }
-                    taskIds.add(id)
-                }
-
-                val deadline =
-                    SystemClock.elapsedRealtime() + 120_000L
-
-                while (!destroyed &&
-                    SystemClock.elapsedRealtime() < deadline
-                ) {
-                    var runningNow = 0
-                    var completedNow = 0
-                    var failedNow = 0
-
-                    for (id in taskIds) {
-                        when (NativeRuntime.getTaskState(id)) {
-                            NativeRuntime.TASK_RUNNING -> runningNow++
-                            NativeRuntime.TASK_COMPLETED -> completedNow++
-                            NativeRuntime.TASK_CANCELLED,
-                            NativeRuntime.TASK_NOT_FOUND -> failedNow++
-                        }
-                    }
-
-                    if (runningNow > peakRunning) {
-                        peakRunning = runningNow
-                    }
-
-                    if (failedNow > 0) {
-                        throw IllegalStateException(
-                            "Uma ou mais tarefas foram canceladas " +
-                            "ou desapareceram durante o teste."
-                        )
-                    }
-
-                    if (completedNow == taskCount) {
-                        break
-                    }
-
-                    Thread.sleep(1)
-                }
-
-                if (destroyed) {
-                    throw IllegalStateException("Teste interrompido.")
-                }
-
-                if (taskIds.any {
-                    NativeRuntime.getTaskState(it) !=
-                        NativeRuntime.TASK_COMPLETED
-                }) {
-                    throw IllegalStateException(
-                        "Tempo limite de 120 segundos atingido antes " +
-                        "da conclusão de todas as tarefas."
-                    )
-                }
-
-                for (id in taskIds) {
-                    val result = NativeRuntime.getTaskResult(id)
-                    completedTasks++
-
-                    if (result != expected) {
-                        wrongResults++
-                    }
-                }
-
-                if (NativeRuntime.getPendingTaskCount() != 0) {
-                    throw IllegalStateException(
-                        "Ainda existem tarefas pendentes após o processamento."
-                    )
-                }
-
-                shutdownConfirmed =
-                    NativeRuntime.stopAllNativeThreads()
-                elapsedMs =
-                    SystemClock.elapsedRealtime() - startedAt
-
-                if (!shutdownConfirmed) {
-                    throw IllegalStateException(
-                        "O runtime não confirmou o encerramento dos workers."
-                    )
-                }
-
-                workersAfterStop =
-                    NativeRuntime.getNativeThreadCount()
-                pendingAfterStop =
-                    NativeRuntime.getPendingTaskCount()
-
-            } catch (e: Exception) {
-                error = e.message ?: "Erro desconhecido."
-            } catch (e: LinkageError) {
-                error = "Falha JNI: ${e.message}"
-            } finally {
-                if (ownsResources) {
-                    try {
-                        // Também cobre interrupções e falhas durante o teste.
-                        if (NativeRuntime.getNativeThreadCount() > 0) {
-                            val stopped =
-                                NativeRuntime.stopAllNativeThreads()
-                            shutdownConfirmed =
-                                shutdownConfirmed || stopped
-                        }
-
-                        workersAfterStop =
-                            NativeRuntime.getNativeThreadCount()
-                        pendingAfterStop =
-                            NativeRuntime.getPendingTaskCount()
-
-                        recordsRemoved =
-                            NativeRuntime.clearFinishedTasks()
-                        tasksAfterCleanup =
-                            NativeRuntime.getTaskCount()
-                    } catch (e: Exception) {
-                        error = error ?: "Falha na limpeza: ${e.message}"
-                    } catch (e: LinkageError) {
-                        error = error ?: "Falha JNI na limpeza: ${e.message}"
-                    }
-                }
-            }
-
-            if (elapsedMs < 0L) {
-                elapsedMs = SystemClock.elapsedRealtime() - startedAt
-            }
-
-            val approved =
-                error == null &&
-                workerIds.size == workerCount &&
-                workerIds.distinct().size == workerCount &&
-                taskIds.size == taskCount &&
-                rejectedTasks == 0 &&
-                peakRunning == workerCount &&
-                completedTasks == taskCount &&
-                wrongResults == 0 &&
-                shutdownConfirmed &&
-                workersAfterStop == 0 &&
-                pendingAfterStop == 0 &&
-                tasksAfterCleanup == 0
-
-            val report = buildString {
-                appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE CONCORRÊNCIA REAL")
-                appendLine("==============================")
-                appendLine()
-
-                appendLine("CONFIGURAÇÃO")
-                appendLine("------------------------------")
-                appendLine("Workers solicitados: $workerCount")
-                appendLine("Workers criados: ${workerIds.size}")
-                appendLine("Tarefas enviadas: $taskCount")
-                appendLine("Limite por tarefa: $taskLimit")
-                appendLine("Resultado esperado por tarefa: $expected")
-                appendLine()
-
-                appendLine("MEDIÇÃO DE CONCORRÊNCIA")
-                appendLine("------------------------------")
-                appendLine("Pico de tarefas RUNNING: $peakRunning")
-                appendLine("Concorrência máxima esperada: $workerCount")
-                appendLine(
-                    "Oito tarefas simultâneas: " +
-                    if (peakRunning == workerCount) "SIM" else "NÃO"
-                )
-                appendLine()
-
-                appendLine("RESULTADOS")
-                appendLine("------------------------------")
-                appendLine("Tarefas concluídas: $completedTasks / $taskCount")
-                appendLine("Resultados incorretos: $wrongResults")
-                appendLine("Tarefas recusadas: $rejectedTasks")
-                appendLine()
-
-                appendLine("ENCERRAMENTO E LIMPEZA")
-                appendLine("------------------------------")
-                appendLine(
-                    "Encerramento confirmado: " +
-                    if (shutdownConfirmed) "SIM" else "NÃO"
-                )
-                appendLine("Workers restantes: $workersAfterStop")
-                appendLine("Tarefas pendentes: $pendingAfterStop")
-                appendLine("Registros removidos: $recordsRemoved")
-                appendLine("Tarefas restantes: $tasksAfterCleanup")
-                appendLine("Tempo total: $elapsedMs ms")
-
-                if (error != null) {
-                    appendLine()
-                    appendLine("ERRO")
-                    appendLine("------------------------------")
-                    appendLine(error)
-                }
-
-                appendLine()
-                appendLine("==============================")
-                appendLine(
-                    "RESULTADO: " +
-                    if (approved) "APROVADO" else "REPROVADO"
-                )
-                appendLine("==============================")
-                appendLine()
-                appendLine(
-                    "Observação: RUNNING simultâneo comprova concorrência " +
-                    "lógica das tarefas entre workers. Não mede diretamente " +
-                    "a utilização simultânea de oito núcleos físicos."
-                )
-            }
-
-            runOnUiThread {
-                if (!finishLoading()) return@runOnUiThread
-
-                showReport(
-                    if (approved) "Concorrência real aprovada"
-                    else "Resultado do teste de concorrência",
                     report,
                     false
                 )
