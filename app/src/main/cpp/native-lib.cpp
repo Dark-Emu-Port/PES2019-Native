@@ -44,6 +44,8 @@ static size_t allocatedBytes = 0;
 
 static constexpr int MAX_NATIVE_THREADS = 8;
 
+static constexpr int64_t SUM_LIMIT = 1000000LL;
+
 // ==========================================
 // ESTRUTURA DE UMA THREAD NATIVA
 // ==========================================
@@ -59,6 +61,13 @@ struct NativeWorker {
     std::atomic<bool> stopRequested{false};
 
     std::atomic<uint64_t> iterations{0};
+
+    // Tarefa de soma
+    std::atomic<bool> sumRequested{false};
+
+    std::atomic<bool> sumStarted{false};
+
+    std::atomic<int64_t> sumResult{-1};
 };
 
 // ==========================================
@@ -90,7 +99,8 @@ static int generateThreadId() {
             nextNativeThreadId++;
         }
 
-        if (id > 0 && nativeWorkers.find(id) == nativeWorkers.end()) {
+        if (id > 0 &&
+            nativeWorkers.find(id) == nativeWorkers.end()) {
             return id;
         }
     }
@@ -172,7 +182,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "JNI: Ativo\n"
         "Gerenciador de memoria: Ativo\n"
         "Gerenciador de multiplas threads: Ativo\n"
-        "Limite de threads: 8";
+        "Limite de threads: 8\n"
+        "Tarefas nativas: Disponiveis";
 
     return env->NewStringUTF(information);
 }
@@ -204,7 +215,9 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     );
 
     if (resized == nullptr) {
+
         pes_free(memory);
+
         return JNI_FALSE;
     }
 
@@ -216,7 +229,9 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     );
 
     if (zeroMemory == nullptr) {
+
         pes_free(memory);
+
         return JNI_FALSE;
     }
 
@@ -386,6 +401,7 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
     );
 
     for (auto& allocation : allocations) {
+
         std::free(allocation.first);
     }
 
@@ -436,6 +452,32 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
         worker->thread = std::thread([worker]() {
 
             while (!worker->stopRequested.load()) {
+
+                // ==================================
+                // EXECUTAR TAREFA DE SOMA
+                // ==================================
+
+                if (worker->sumRequested.load() &&
+                    !worker->sumStarted.exchange(true)) {
+
+                    int64_t sum = 0;
+
+                    for (int64_t i = 1; i <= SUM_LIMIT; ++i) {
+
+                        if (worker->stopRequested.load()) {
+                            break;
+                        }
+
+                        sum += i;
+                    }
+
+                    if (!worker->stopRequested.load()) {
+
+                        worker->sumResult.store(sum);
+                    }
+                }
+
+                // Contador de iterações da thread
 
                 worker->iterations.fetch_add(1);
 
@@ -535,6 +577,16 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
             nativeWorkersMutex
         );
 
+        // Reserva antes de mover as threads.
+        try {
+
+            threadsToJoin.reserve(nativeWorkers.size());
+
+        } catch (...) {
+
+            return JNI_FALSE;
+        }
+
         for (auto& entry : nativeWorkers) {
 
             auto& worker = entry.second;
@@ -618,7 +670,7 @@ Java_com_pesnative_NativeRuntime_nativeGetThreadIterations(
 }
 
 // ==========================================
-// CONSULTAR QUANTIDADE DE THREADS ATIVAS
+// CONSULTAR QUANTIDADE DE THREADS
 // ==========================================
 
 extern "C"
@@ -665,9 +717,85 @@ Java_com_pesnative_NativeRuntime_nativeGetTotalThreadIterations(
 }
 
 // ==========================================
+// NOVO: SOLICITAR TAREFA DE SOMA
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeRequestSumTask(
+    JNIEnv*,
+    jobject,
+    jint id
+) {
+
+    if (id <= 0) {
+        return JNI_FALSE;
+    }
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    auto iterator = nativeWorkers.find(id);
+
+    if (iterator == nativeWorkers.end()) {
+        return JNI_FALSE;
+    }
+
+    auto& worker = iterator->second;
+
+    if (!worker->running.load() ||
+        worker->stopRequested.load()) {
+
+        return JNI_FALSE;
+    }
+
+    // Cada thread pode receber uma tarefa de soma.
+
+    if (worker->sumRequested.exchange(true)) {
+
+        return JNI_FALSE;
+    }
+
+    return JNI_TRUE;
+}
+
+// ==========================================
+// NOVO: CONSULTAR RESULTADO DA SOMA
+// ==========================================
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_pesnative_NativeRuntime_nativeGetSumTaskResult(
+    JNIEnv*,
+    jobject,
+    jint id
+) {
+
+    if (id <= 0) {
+        return -2;
+    }
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    auto iterator = nativeWorkers.find(id);
+
+    if (iterator == nativeWorkers.end()) {
+        return -2;
+    }
+
+    return static_cast<jlong>(
+        iterator->second->sumResult.load()
+    );
+}
+
+// ==========================================
 // INICIALIZAÇÃO JNI
 // ==========================================
 
+extern "C"
 JNIEXPORT jint JNICALL
 JNI_OnLoad(
     JavaVM*,
