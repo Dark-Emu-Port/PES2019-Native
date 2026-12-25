@@ -5,12 +5,16 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdint>
+#include <climits>
+#include <utility>
 
 #include <unordered_map>
 #include <mutex>
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <memory>
+#include <vector>
 
 // ==========================================
 // CONFIGURAÇÕES DO GERENCIADOR DE MEMÓRIA
@@ -35,18 +39,64 @@ static std::mutex allocationMutex;
 static size_t allocatedBytes = 0;
 
 // ==========================================
-// GERENCIADOR DE THREADS NATIVAS
+// CONFIGURAÇÕES DAS THREADS NATIVAS
 // ==========================================
 
-static std::thread workerThread;
+static constexpr int MAX_NATIVE_THREADS = 8;
 
-static std::mutex workerMutex;
+// ==========================================
+// ESTRUTURA DE UMA THREAD NATIVA
+// ==========================================
 
-static std::atomic<bool> workerRunning(false);
+struct NativeWorker {
 
-static std::atomic<bool> workerStopRequested(false);
+    int id = 0;
 
-static std::atomic<uint64_t> workerIterations(0);
+    std::thread thread;
+
+    std::atomic<bool> running{false};
+
+    std::atomic<bool> stopRequested{false};
+
+    std::atomic<uint64_t> iterations{0};
+};
+
+// ==========================================
+// VARIÁVEIS DO GERENCIADOR DE THREADS
+// ==========================================
+
+static std::unordered_map<
+    int,
+    std::shared_ptr<NativeWorker>
+> nativeWorkers;
+
+static std::mutex nativeWorkersMutex;
+
+static int nextNativeThreadId = 1;
+
+// ==========================================
+// GERAR IDENTIFICADOR ÚNICO
+// ==========================================
+
+static int generateThreadId() {
+
+    for (int attempt = 0; attempt < INT_MAX; ++attempt) {
+
+        int id = nextNativeThreadId;
+
+        if (nextNativeThreadId >= INT_MAX) {
+            nextNativeThreadId = 1;
+        } else {
+            nextNativeThreadId++;
+        }
+
+        if (id > 0 && nativeWorkers.find(id) == nativeWorkers.end()) {
+            return id;
+        }
+    }
+
+    return -1;
+}
 
 // ==========================================
 // FUNÇÕES NATIVAS DE MEMÓRIA
@@ -54,6 +104,7 @@ static std::atomic<uint64_t> workerIterations(0);
 
 extern "C"
 void* pes_malloc(size_t size) {
+
     if (size == 0 || size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
@@ -63,6 +114,7 @@ void* pes_malloc(size_t size) {
 
 extern "C"
 void* pes_calloc(size_t count, size_t size) {
+
     if (count == 0 || size == 0) {
         return nullptr;
     }
@@ -82,6 +134,7 @@ void* pes_calloc(size_t count, size_t size) {
 
 extern "C"
 void* pes_realloc(void* pointer, size_t size) {
+
     if (size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
@@ -96,6 +149,7 @@ void* pes_realloc(void* pointer, size_t size) {
 
 extern "C"
 void pes_free(void* pointer) {
+
     std::free(pointer);
 }
 
@@ -109,6 +163,7 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
     JNIEnv* env,
     jobject
 ) {
+
     const char* information =
         "PES2019 Native Runtime\n"
         "Plataforma: Android\n"
@@ -116,7 +171,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Biblioteca: libpesnative.so\n"
         "JNI: Ativo\n"
         "Gerenciador de memoria: Ativo\n"
-        "Gerenciador de threads: Ativo";
+        "Gerenciador de multiplas threads: Ativo\n"
+        "Limite de threads: 8";
 
     return env->NewStringUTF(information);
 }
@@ -131,6 +187,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     JNIEnv*,
     jobject
 ) {
+
     const size_t testSize = 1024;
 
     void* memory = pes_malloc(testSize);
@@ -164,6 +221,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     }
 
     pes_free(zeroMemory);
+
     pes_free(memory);
 
     return JNI_TRUE;
@@ -180,6 +238,7 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
     jobject,
     jlong requestedSize
 ) {
+
     if (requestedSize <= 0) {
         return 0;
     }
@@ -211,9 +270,13 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
     std::memset(memory, 0, size);
 
     try {
+
         allocations.emplace(memory, size);
+
     } catch (...) {
+
         std::free(memory);
+
         return 0;
     }
 
@@ -235,6 +298,7 @@ Java_com_pesnative_NativeRuntime_nativeFree(
     jobject,
     jlong address
 ) {
+
     if (address == 0) {
         return JNI_FALSE;
     }
@@ -272,6 +336,7 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocatedBytes(
     JNIEnv*,
     jobject
 ) {
+
     std::lock_guard<std::mutex> lock(
         allocationMutex
     );
@@ -291,6 +356,7 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocationCount(
     JNIEnv*,
     jobject
 ) {
+
     std::lock_guard<std::mutex> lock(
         allocationMutex
     );
@@ -310,6 +376,7 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
     JNIEnv*,
     jobject
 ) {
+
     std::lock_guard<std::mutex> lock(
         allocationMutex
     );
@@ -330,112 +397,270 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
 }
 
 // ==========================================
-// INICIAR THREAD NATIVA
+// CRIAR THREAD NATIVA
 // ==========================================
 
 extern "C"
-JNIEXPORT jboolean JNICALL
-Java_com_pesnative_NativeRuntime_nativeStartWorker(
+JNIEXPORT jint JNICALL
+Java_com_pesnative_NativeRuntime_nativeCreateThread(
     JNIEnv*,
     jobject
 ) {
+
     std::lock_guard<std::mutex> lock(
-        workerMutex
+        nativeWorkersMutex
     );
 
-    if (workerRunning.load()) {
-        return JNI_FALSE;
+    if (nativeWorkers.size() >= MAX_NATIVE_THREADS) {
+        return -1;
     }
 
-    if (workerThread.joinable()) {
-        workerThread.join();
+    int id = generateThreadId();
+
+    if (id <= 0) {
+        return -1;
     }
 
-    workerStopRequested.store(false);
-
-    workerIterations.store(0);
+    std::shared_ptr<NativeWorker> worker;
 
     try {
-        workerRunning.store(true);
 
-        workerThread = std::thread([]() {
+        worker = std::make_shared<NativeWorker>();
 
-            while (!workerStopRequested.load()) {
+        worker->id = id;
 
-                workerIterations.fetch_add(1);
+        worker->running.store(true);
+
+        nativeWorkers.emplace(id, worker);
+
+        worker->thread = std::thread([worker]() {
+
+            while (!worker->stopRequested.load()) {
+
+                worker->iterations.fetch_add(1);
 
                 std::this_thread::sleep_for(
                     std::chrono::milliseconds(10)
                 );
             }
 
-            workerRunning.store(false);
+            worker->running.store(false);
         });
 
-        return JNI_TRUE;
+        return id;
 
     } catch (...) {
 
-        workerRunning.store(false);
+        if (worker != nullptr) {
 
-        workerStopRequested.store(true);
+            worker->stopRequested.store(true);
 
-        return JNI_FALSE;
+            worker->running.store(false);
+        }
+
+        nativeWorkers.erase(id);
+
+        return -1;
     }
 }
 
 // ==========================================
-// ENCERRAR THREAD NATIVA
+// ENCERRAR UMA THREAD NATIVA
 // ==========================================
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_pesnative_NativeRuntime_nativeStopWorker(
+Java_com_pesnative_NativeRuntime_nativeStopThread(
     JNIEnv*,
-    jobject
+    jobject,
+    jint id
 ) {
-    std::lock_guard<std::mutex> lock(
-        workerMutex
-    );
 
-    workerStopRequested.store(true);
+    std::shared_ptr<NativeWorker> worker;
 
-    if (workerThread.joinable()) {
-        workerThread.join();
+    std::thread threadToJoin;
+
+    {
+
+        std::lock_guard<std::mutex> lock(
+            nativeWorkersMutex
+        );
+
+        auto iterator = nativeWorkers.find(id);
+
+        if (iterator == nativeWorkers.end()) {
+            return JNI_FALSE;
+        }
+
+        worker = iterator->second;
+
+        worker->stopRequested.store(true);
+
+        if (worker->thread.joinable()) {
+
+            threadToJoin = std::move(
+                worker->thread
+            );
+        }
+
+        nativeWorkers.erase(iterator);
     }
 
-    workerRunning.store(false);
+    if (threadToJoin.joinable()) {
+
+        threadToJoin.join();
+    }
+
+    worker->running.store(false);
 
     return JNI_TRUE;
 }
 
 // ==========================================
-// CONSULTAR ESTADO DA THREAD
+// ENCERRAR TODAS AS THREADS NATIVAS
 // ==========================================
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_pesnative_NativeRuntime_nativeIsWorkerRunning(
+Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
     JNIEnv*,
     jobject
 ) {
-    return workerRunning.load()
+
+    std::vector<std::thread> threadsToJoin;
+
+    {
+
+        std::lock_guard<std::mutex> lock(
+            nativeWorkersMutex
+        );
+
+        for (auto& entry : nativeWorkers) {
+
+            auto& worker = entry.second;
+
+            worker->stopRequested.store(true);
+
+            if (worker->thread.joinable()) {
+
+                threadsToJoin.push_back(
+                    std::move(worker->thread)
+                );
+            }
+        }
+
+        nativeWorkers.clear();
+    }
+
+    for (auto& thread : threadsToJoin) {
+
+        if (thread.joinable()) {
+
+            thread.join();
+        }
+    }
+
+    return JNI_TRUE;
+}
+
+// ==========================================
+// CONSULTAR ESTADO DE UMA THREAD
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeIsThreadRunning(
+    JNIEnv*,
+    jobject,
+    jint id
+) {
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    auto iterator = nativeWorkers.find(id);
+
+    if (iterator == nativeWorkers.end()) {
+        return JNI_FALSE;
+    }
+
+    return iterator->second->running.load()
         ? JNI_TRUE
         : JNI_FALSE;
 }
 
 // ==========================================
-// CONSULTAR ITERAÇÕES DA THREAD
+// CONSULTAR ITERAÇÕES DE UMA THREAD
 // ==========================================
 
 extern "C"
 JNIEXPORT jlong JNICALL
-Java_com_pesnative_NativeRuntime_nativeGetWorkerIterations(
+Java_com_pesnative_NativeRuntime_nativeGetThreadIterations(
+    JNIEnv*,
+    jobject,
+    jint id
+) {
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    auto iterator = nativeWorkers.find(id);
+
+    if (iterator == nativeWorkers.end()) {
+        return 0;
+    }
+
+    return static_cast<jlong>(
+        iterator->second->iterations.load()
+    );
+}
+
+// ==========================================
+// CONSULTAR QUANTIDADE DE THREADS ATIVAS
+// ==========================================
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_pesnative_NativeRuntime_nativeGetThreadCount(
     JNIEnv*,
     jobject
 ) {
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    return static_cast<jint>(
+        nativeWorkers.size()
+    );
+}
+
+// ==========================================
+// CONSULTAR TOTAL DE ITERAÇÕES
+// ==========================================
+
+extern "C"
+JNIEXPORT jlong JNICALL
+Java_com_pesnative_NativeRuntime_nativeGetTotalThreadIterations(
+    JNIEnv*,
+    jobject
+) {
+
+    std::lock_guard<std::mutex> lock(
+        nativeWorkersMutex
+    );
+
+    uint64_t total = 0;
+
+    for (const auto& entry : nativeWorkers) {
+
+        total += entry.second->iterations.load();
+    }
+
     return static_cast<jlong>(
-        workerIterations.load()
+        total
     );
 }
 
@@ -448,5 +673,6 @@ JNI_OnLoad(
     JavaVM*,
     void*
 ) {
+
     return JNI_VERSION_1_6;
 }
