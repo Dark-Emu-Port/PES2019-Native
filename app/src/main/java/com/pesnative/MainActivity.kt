@@ -309,6 +309,10 @@ class MainActivity : Activity() {
             testNativeMemoryStress()
         }
 
+        button("Teste de limites e recuperação da memória nativa") {
+            testNativeMemoryLimitsAndRecovery()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -762,6 +766,220 @@ class MainActivity : Activity() {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
                     if (approved) "Estresse de memória aprovado" else "Resultado do estresse de memória",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE LIMITES E RECUPERAÇÃO DA MEMÓRIA NATIVA
+    // ==========================================
+
+    private fun testNativeMemoryLimitsAndRecovery() {
+        if (analyzing) return
+
+        startLoading(
+            "Limites da memória nativa",
+            "Validando entradas inválidas, o limite de 64 MB por bloco " +
+            "e a recuperação após uma solicitação rejeitada.\n\n" +
+            "O teste mantém o pico real próximo de 65 MB e não força " +
+            "a alocação total de 128 MB."
+        )
+
+        Thread {
+            val mb = 1024L * 1024L
+            val maxBlockBytes = 64L * mb
+            val oversizedBytes = maxBlockBytes + 1L
+            val steps = mutableListOf<String>()
+
+            var zeroRejected = false
+            var negativeRejected = false
+            var oversizedRejected = false
+            var maxBlockAccepted = false
+            var smallBlockAfterRejectAccepted = false
+            var releasedAfterMainTest = -1
+            var recoveryAllocationAccepted = false
+            var recoveryBlockFreed = false
+            var finalBytes = -1L
+            var finalBlocks = -1
+            var initialMemoryWasEmpty = false
+            var ownsTestMemory = false
+            var error: String? = null
+            var peakBytes = 0L
+            val startedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                val initial = NativeMemoryManager.getInfo()
+                if (initial.allocatedBytes != 0L || initial.allocationCount != 0) {
+                    throw IllegalStateException(
+                        "O teste exige a memória nativa vazia. Foram encontrados " +
+                        "${initial.allocationCount} bloco(s) e ${initial.allocatedBytes} bytes. " +
+                        "Libere os blocos existentes antes de iniciar."
+                    )
+                }
+                initialMemoryWasEmpty = true
+                ownsTestMemory = true
+                steps.add("Estado inicial: 0 bytes / 0 blocos - OK")
+
+                // Solicitações inválidas não devem alterar o estado do gerenciador.
+                zeroRejected = NativeMemoryManager.allocate(0L) == 0L
+                negativeRejected = NativeMemoryManager.allocate(-1L) == 0L
+                oversizedRejected = NativeMemoryManager.allocate(oversizedBytes) == 0L
+
+                val afterInvalid = NativeMemoryManager.getInfo()
+                val invalidStateUnchanged =
+                    afterInvalid.allocatedBytes == 0L && afterInvalid.allocationCount == 0
+
+                steps.add("Tamanho zero rejeitado: ${if (zeroRejected) "SIM" else "NÃO"}")
+                steps.add("Tamanho negativo rejeitado: ${if (negativeRejected) "SIM" else "NÃO"}")
+                steps.add("Bloco de 64 MB + 1 byte rejeitado: ${if (oversizedRejected) "SIM" else "NÃO"}")
+                steps.add("Estado inalterado após entradas inválidas: ${if (invalidStateUnchanged) "SIM" else "NÃO"}")
+
+                if (!zeroRejected || !negativeRejected || !oversizedRejected || !invalidStateUnchanged) {
+                    throw IllegalStateException("Uma entrada inválida não foi rejeitada corretamente ou alterou o estado da memória.")
+                }
+
+                // Testa o tamanho máximo permitido sem exceder o limite total configurado.
+                val maxAddress = NativeMemoryManager.allocate(maxBlockBytes)
+                maxBlockAccepted = maxAddress != 0L
+                if (!maxBlockAccepted) {
+                    throw IllegalStateException(
+                        "A alocação de 64 MB não foi aceita. O limite configurado pode estar correto, " +
+                        "mas o sistema não disponibilizou memória suficiente para concluir este teste."
+                    )
+                }
+
+                var current = NativeMemoryManager.getInfo()
+                peakBytes = maxOf(peakBytes, current.allocatedBytes)
+                val exactMaxStateOk = current.allocatedBytes == maxBlockBytes && current.allocationCount == 1
+                steps.add("Bloco de 64 MB aceito: SIM")
+                steps.add("Contabilização de 64 MB / 1 bloco: ${if (exactMaxStateOk) "OK" else "FALHA"}")
+                if (!exactMaxStateOk) {
+                    throw IllegalStateException("A contabilização após a alocação de 64 MB está incorreta.")
+                }
+
+                // A solicitação acima de 64 MB deve falhar sem danificar a alocação existente.
+                val secondOversized = NativeMemoryManager.allocate(oversizedBytes)
+                val stateAfterSecondReject = NativeMemoryManager.getInfo()
+                val rejectionPreservedState = secondOversized == 0L &&
+                    stateAfterSecondReject.allocatedBytes == maxBlockBytes &&
+                    stateAfterSecondReject.allocationCount == 1
+                steps.add("Nova solicitação acima de 64 MB rejeitada: ${if (secondOversized == 0L) "SIM" else "NÃO"}")
+                steps.add("Alocação existente preservada após rejeição: ${if (rejectionPreservedState) "SIM" else "NÃO"}")
+                if (!rejectionPreservedState) {
+                    throw IllegalStateException("A rejeição de uma solicitação excessiva alterou o estado existente.")
+                }
+
+                // Confirma que o gerenciador continua aceitando alocações válidas.
+                val smallAddress = NativeMemoryManager.allocate(1L * mb)
+                smallBlockAfterRejectAccepted = smallAddress != 0L
+                current = NativeMemoryManager.getInfo()
+                peakBytes = maxOf(peakBytes, current.allocatedBytes)
+                val combinedStateOk = current.allocatedBytes == 65L * mb && current.allocationCount == 2
+                steps.add("Bloco adicional de 1 MB após rejeição: ${if (smallBlockAfterRejectAccepted) "ACEITO" else "REJEITADO"}")
+                steps.add("Contabilização combinada de 65 MB / 2 blocos: ${if (combinedStateOk) "OK" else "FALHA"}")
+                if (!smallBlockAfterRejectAccepted || !combinedStateOk) {
+                    throw IllegalStateException("O gerenciador não se recuperou corretamente após a rejeição.")
+                }
+
+                releasedAfterMainTest = NativeMemoryManager.releaseAll()
+                current = NativeMemoryManager.getInfo()
+                val bulkReleaseOk = releasedAfterMainTest == 2 &&
+                    current.allocatedBytes == 0L && current.allocationCount == 0
+                steps.add("Liberação em lote: $releasedAfterMainTest bloco(s)")
+                steps.add("Estado vazio após liberação: ${if (bulkReleaseOk) "SIM" else "NÃO"}")
+                if (!bulkReleaseOk) {
+                    throw IllegalStateException("A liberação em lote não deixou a memória vazia.")
+                }
+
+                // Teste final de recuperação: alocar e liberar novamente após a limpeza.
+                val recoveryAddress = NativeMemoryManager.allocate(1L * mb)
+                recoveryAllocationAccepted = recoveryAddress != 0L
+                recoveryBlockFreed = recoveryAllocationAccepted && NativeMemoryManager.freeLast()
+                val recoveryInfo = NativeMemoryManager.getInfo()
+                val recoveryStateOk = recoveryInfo.allocatedBytes == 0L && recoveryInfo.allocationCount == 0
+                steps.add("Nova alocação após limpeza: ${if (recoveryAllocationAccepted) "ACEITA" else "REJEITADA"}")
+                steps.add("Liberação individual após recuperação: ${if (recoveryBlockFreed) "SIM" else "NÃO"}")
+                steps.add("Estado final da recuperação: ${if (recoveryStateOk) "0 bytes / 0 blocos" else "INVÁLIDO"}")
+                if (!recoveryAllocationAccepted || !recoveryBlockFreed || !recoveryStateOk) {
+                    throw IllegalStateException("O gerenciador não recuperou o funcionamento normal após a limpeza.")
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                if (ownsTestMemory) {
+                    try {
+                        NativeMemoryManager.releaseAll()
+                    } catch (_: Exception) {
+                    } catch (_: LinkageError) {
+                    }
+                }
+                try {
+                    val finalInfo = NativeMemoryManager.getInfo()
+                    finalBytes = finalInfo.allocatedBytes
+                    finalBlocks = finalInfo.allocationCount
+                } catch (_: Exception) {
+                    finalBytes = -1L
+                    finalBlocks = -1
+                } catch (_: LinkageError) {
+                    finalBytes = -1L
+                    finalBlocks = -1
+                }
+            }
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            val approved = error == null && initialMemoryWasEmpty &&
+                zeroRejected && negativeRejected && oversizedRejected &&
+                maxBlockAccepted && smallBlockAfterRejectAccepted &&
+                releasedAfterMainTest == 2 && recoveryAllocationAccepted &&
+                recoveryBlockFreed && finalBytes == 0L && finalBlocks == 0
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE LIMITES E RECUPERAÇÃO DA MEMÓRIA NATIVA")
+                appendLine("================================================")
+                appendLine()
+                appendLine("LIMITES CONFIGURADOS")
+                appendLine("----------------------------------------")
+                appendLine("Máximo por bloco: 64 MB")
+                appendLine("Máximo total: 128 MB")
+                appendLine("Pico real planejado: 65 MB")
+                appendLine("Observação: o limite total de 128 MB não foi saturado para evitar pressão excessiva de memória no aparelho.")
+                appendLine()
+                appendLine("RESULTADOS")
+                appendLine("----------------------------------------")
+                steps.forEach { appendLine(it) }
+                appendLine()
+                appendLine("Pico observado: %.2f MB".format(Locale.US, peakBytes / (1024.0 * 1024.0)))
+                appendLine("Blocos liberados na limpeza principal: $releasedAfterMainTest")
+                appendLine("Memória final: $finalBytes bytes")
+                appendLine("Blocos finais: $finalBlocks")
+                appendLine("Tempo total: $elapsed ms")
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("----------------------------------------")
+                    appendLine(error)
+                }
+                appendLine()
+                appendLine("================================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("================================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    if (approved) "Limites de memória aprovados" else "Resultado do teste de limites",
                     report,
                     false
                 )
