@@ -33,9 +33,7 @@ static constexpr size_t MAX_ALLOCATIONS = 4096;
 // ==========================================
 
 static std::unordered_map<void*, size_t> allocations;
-
 static std::mutex allocationMutex;
-
 static size_t allocatedBytes = 0;
 
 // ==========================================
@@ -45,6 +43,9 @@ static size_t allocatedBytes = 0;
 static constexpr int MAX_NATIVE_THREADS = 8;
 
 static constexpr int64_t SUM_LIMIT = 1000000LL;
+
+// Limite para evitar tarefas excessivamente longas.
+static constexpr int64_t MAX_SUM_LIMIT = 100000000LL;
 
 // ==========================================
 // ESTRUTURA DE UMA THREAD NATIVA
@@ -57,16 +58,15 @@ struct NativeWorker {
     std::thread thread;
 
     std::atomic<bool> running{false};
-
     std::atomic<bool> stopRequested{false};
 
     std::atomic<uint64_t> iterations{0};
 
-    // Tarefa de soma
+    // Dados independentes de cada tarefa.
     std::atomic<bool> sumRequested{false};
-
     std::atomic<bool> sumStarted{false};
 
+    std::atomic<int64_t> sumLimit{SUM_LIMIT};
     std::atomic<int64_t> sumResult{-1};
 };
 
@@ -183,6 +183,7 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Gerenciador de memoria: Ativo\n"
         "Gerenciador de multiplas threads: Ativo\n"
         "Limite de threads: 8\n"
+        "Tarefas de soma: Limites individuais\n"
         "Tarefas nativas: Disponiveis";
 
     return env->NewStringUTF(information);
@@ -236,7 +237,6 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     }
 
     pes_free(zeroMemory);
-
     pes_free(memory);
 
     return JNI_TRUE;
@@ -264,9 +264,7 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
         return 0;
     }
 
-    std::lock_guard<std::mutex> lock(
-        allocationMutex
-    );
+    std::lock_guard<std::mutex> lock(allocationMutex);
 
     if (allocations.size() >= MAX_ALLOCATIONS) {
         return 0;
@@ -322,9 +320,7 @@ Java_com_pesnative_NativeRuntime_nativeFree(
         static_cast<intptr_t>(address)
     );
 
-    std::lock_guard<std::mutex> lock(
-        allocationMutex
-    );
+    std::lock_guard<std::mutex> lock(allocationMutex);
 
     auto iterator = allocations.find(memory);
 
@@ -352,13 +348,9 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocatedBytes(
     jobject
 ) {
 
-    std::lock_guard<std::mutex> lock(
-        allocationMutex
-    );
+    std::lock_guard<std::mutex> lock(allocationMutex);
 
-    return static_cast<jlong>(
-        allocatedBytes
-    );
+    return static_cast<jlong>(allocatedBytes);
 }
 
 // ==========================================
@@ -372,13 +364,9 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocationCount(
     jobject
 ) {
 
-    std::lock_guard<std::mutex> lock(
-        allocationMutex
-    );
+    std::lock_guard<std::mutex> lock(allocationMutex);
 
-    return static_cast<jint>(
-        allocations.size()
-    );
+    return static_cast<jint>(allocations.size());
 }
 
 // ==========================================
@@ -392,9 +380,7 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
     jobject
 ) {
 
-    std::lock_guard<std::mutex> lock(
-        allocationMutex
-    );
+    std::lock_guard<std::mutex> lock(allocationMutex);
 
     jint released = static_cast<jint>(
         allocations.size()
@@ -423,9 +409,7 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
     jobject
 ) {
 
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     if (nativeWorkers.size() >= MAX_NATIVE_THREADS) {
         return -1;
@@ -444,7 +428,6 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
         worker = std::make_shared<NativeWorker>();
 
         worker->id = id;
-
         worker->running.store(true);
 
         nativeWorkers.emplace(id, worker);
@@ -453,16 +436,17 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
 
             while (!worker->stopRequested.load()) {
 
-                // ==================================
-                // EXECUTAR TAREFA DE SOMA
-                // ==================================
+                // Executar uma tarefa independente.
 
                 if (worker->sumRequested.load() &&
                     !worker->sumStarted.exchange(true)) {
 
+                    const int64_t limit =
+                        worker->sumLimit.load();
+
                     int64_t sum = 0;
 
-                    for (int64_t i = 1; i <= SUM_LIMIT; ++i) {
+                    for (int64_t i = 1; i <= limit; ++i) {
 
                         if (worker->stopRequested.load()) {
                             break;
@@ -476,8 +460,6 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
                         worker->sumResult.store(sum);
                     }
                 }
-
-                // Contador de iterações da thread
 
                 worker->iterations.fetch_add(1);
 
@@ -496,7 +478,6 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
         if (worker != nullptr) {
 
             worker->stopRequested.store(true);
-
             worker->running.store(false);
         }
 
@@ -519,11 +500,9 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
 ) {
 
     std::shared_ptr<NativeWorker> worker;
-
     std::thread threadToJoin;
 
     {
-
         std::lock_guard<std::mutex> lock(
             nativeWorkersMutex
         );
@@ -540,9 +519,7 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
 
         if (worker->thread.joinable()) {
 
-            threadToJoin = std::move(
-                worker->thread
-            );
+            threadToJoin = std::move(worker->thread);
         }
 
         nativeWorkers.erase(iterator);
@@ -572,12 +549,10 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
     std::vector<std::thread> threadsToJoin;
 
     {
-
         std::lock_guard<std::mutex> lock(
             nativeWorkersMutex
         );
 
-        // Reserva antes de mover as threads.
         try {
 
             threadsToJoin.reserve(nativeWorkers.size());
@@ -684,9 +659,7 @@ Java_com_pesnative_NativeRuntime_nativeGetThreadCount(
         nativeWorkersMutex
     );
 
-    return static_cast<jint>(
-        nativeWorkers.size()
-    );
+    return static_cast<jint>(nativeWorkers.size());
 }
 
 // ==========================================
@@ -711,24 +684,22 @@ Java_com_pesnative_NativeRuntime_nativeGetTotalThreadIterations(
         total += entry.second->iterations.load();
     }
 
-    return static_cast<jlong>(
-        total
-    );
+    return static_cast<jlong>(total);
 }
 
 // ==========================================
-// NOVO: SOLICITAR TAREFA DE SOMA
+// CONFIGURAR TAREFA DE SOMA
 // ==========================================
 
-extern "C"
-JNIEXPORT jboolean JNICALL
-Java_com_pesnative_NativeRuntime_nativeRequestSumTask(
-    JNIEnv*,
-    jobject,
-    jint id
+static jboolean requestSumTask(
+    jint id,
+    jlong limit
 ) {
 
-    if (id <= 0) {
+    if (id <= 0 ||
+        limit <= 0 ||
+        limit > MAX_SUM_LIMIT) {
+
         return JNI_FALSE;
     }
 
@@ -745,23 +716,58 @@ Java_com_pesnative_NativeRuntime_nativeRequestSumTask(
     auto& worker = iterator->second;
 
     if (!worker->running.load() ||
-        worker->stopRequested.load()) {
+        worker->stopRequested.load() ||
+        worker->sumRequested.load()) {
 
         return JNI_FALSE;
     }
 
-    // Cada thread pode receber uma tarefa de soma.
+    // Publicar o limite antes de liberar a tarefa.
+    worker->sumLimit.store(
+        static_cast<int64_t>(limit)
+    );
 
-    if (worker->sumRequested.exchange(true)) {
+    worker->sumResult.store(-1);
+    worker->sumStarted.store(false);
 
-        return JNI_FALSE;
-    }
+    worker->sumRequested.store(true);
 
     return JNI_TRUE;
 }
 
 // ==========================================
-// NOVO: CONSULTAR RESULTADO DA SOMA
+// COMPATIBILIDADE COM O TESTE ANTERIOR
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeRequestSumTask(
+    JNIEnv*,
+    jobject,
+    jint id
+) {
+
+    return requestSumTask(id, SUM_LIMIT);
+}
+
+// ==========================================
+// NOVO: SOMA COM LIMITE INDIVIDUAL
+// ==========================================
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeRequestSumTaskWithLimit(
+    JNIEnv*,
+    jobject,
+    jint id,
+    jlong limit
+) {
+
+    return requestSumTask(id, limit);
+}
+
+// ==========================================
+// CONSULTAR RESULTADO DA SOMA
 // ==========================================
 
 extern "C"
