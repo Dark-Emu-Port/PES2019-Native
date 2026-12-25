@@ -52,7 +52,6 @@ class MainActivity : Activity() {
         loadingDialog?.dismiss()
         loadingDialog = null
 
-        // Encerra a thread nativa ao destruir a Activity.
         try {
             if (NativeRuntime.isLoaded()) {
                 NativeThreadManager.stop()
@@ -561,11 +560,26 @@ class MainActivity : Activity() {
             return
         }
 
+        // Container dos componentes.
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(8))
+            setPadding(dp(20), dp(12), dp(20), dp(16))
         }
 
+        // Área rolável.
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = false
+
+            addView(
+                container,
+                ScrollView.LayoutParams(
+                    ScrollView.LayoutParams.MATCH_PARENT,
+                    ScrollView.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        // Informações da thread.
         val information = TextView(this).apply {
             textSize = 15f
             setTextColor(Color.WHITE)
@@ -573,6 +587,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(16))
         }
 
+        // Mensagens de operação.
         val status = TextView(this).apply {
             textSize = 14f
             setTextColor(Color.LTGRAY)
@@ -581,34 +596,29 @@ class MainActivity : Activity() {
 
         val handler = Handler(Looper.getMainLooper())
 
-        var dialog: AlertDialog? = null
         var polling = false
 
+        // Atualiza as informações.
         fun refreshInformation() {
+
             val info = NativeThreadManager.getInfo()
 
             information.text = buildString {
                 appendLine("GERENCIADOR DE THREADS")
-                appendLine("------------------------------")
+                appendLine("--------------------------------")
 
-                appendLine(
-                    "Estado: ${info.state}"
-                )
+                appendLine("Estado: ${info.state}")
 
                 appendLine(
                     "Thread ativa: " +
-                    if (info.state ==
-                        NativeThreadManager.ThreadState.RUNNING
-                    ) {
+                    if (NativeThreadManager.isRunning()) {
                         "SIM"
                     } else {
                         "NÃO"
                     }
                 )
 
-                appendLine(
-                    "Iterações: ${info.iterations}"
-                )
+                appendLine("Iterações: ${info.iterations}")
 
                 appendLine()
                 appendLine("Biblioteca: libpesnative.so")
@@ -617,20 +627,12 @@ class MainActivity : Activity() {
             }
         }
 
-        val updateTask = object : Runnable {
-            override fun run() {
-                if (!polling || destroyed) return
-
-                refreshInformation()
-
-                handler.postDelayed(this, 500)
-            }
-        }
-
+        // Cria os botões de operação.
         fun addActionButton(
             label: String,
             action: () -> Unit
         ) {
+
             val actionButton = Button(this).apply {
                 text = label
                 isAllCaps = false
@@ -642,7 +644,14 @@ class MainActivity : Activity() {
                 )
 
                 setOnClickListener {
-                    action()
+
+                    try {
+                        action()
+                    } catch (e: Exception) {
+                        status.text =
+                            "Erro: ${e.message ?: "Falha na operação."}"
+                    }
+
                     refreshInformation()
                 }
             }
@@ -651,29 +660,34 @@ class MainActivity : Activity() {
                 actionButton,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(48)
+                    dp(52)
                 ).apply {
                     bottomMargin = dp(8)
                 }
             )
         }
 
+        // Adiciona informações e status.
         container.addView(information)
         container.addView(status)
 
-        addActionButton("Iniciar thread nativa") {
+        // BOTÃO 1: INICIAR THREAD.
+        addActionButton("INICIAR THREAD NATIVA") {
+
             val started = NativeThreadManager.start()
 
             status.text = if (started) {
-                "Thread nativa iniciada."
+                "Thread nativa iniciada com sucesso."
             } else {
-                "Não foi possível iniciar. Verifique se já está ativa."
+                "Não foi possível iniciar a thread."
             }
 
             refreshInformation()
         }
 
-        addActionButton("Encerrar thread nativa") {
+        // BOTÃO 2: ENCERRAR THREAD.
+        addActionButton("ENCERRAR THREAD NATIVA") {
+
             status.text = "Solicitando encerramento..."
 
             val stopped = NativeThreadManager.stop()
@@ -687,30 +701,48 @@ class MainActivity : Activity() {
             refreshInformation()
         }
 
-        addActionButton("Atualizar informações") {
-            status.text = "Informações atualizadas."
+        // BOTÃO 3: ATUALIZAR INFORMAÇÕES.
+        addActionButton("ATUALIZAR INFORMAÇÕES") {
+
             refreshInformation()
+            status.text = "Informações atualizadas."
         }
 
         refreshInformation()
 
-        dialog = AlertDialog.Builder(this)
+        // Cria o diálogo.
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Gerenciador de Threads")
-            .setView(container)
-            .setNegativeButton("Fechar", null)
+            .setView(scrollView)
+            .setNegativeButton("FECHAR", null)
             .create()
 
-        dialog?.setOnShowListener {
+        // Atualização automática a cada 500 ms.
+        val updateTask = object : Runnable {
+
+            override fun run() {
+
+                if (!polling || destroyed) return
+
+                refreshInformation()
+
+                handler.postDelayed(this, 500)
+            }
+        }
+
+        dialog.setOnShowListener {
+
             polling = true
             handler.post(updateTask)
         }
 
-        dialog?.setOnDismissListener {
+        dialog.setOnDismissListener {
+
             polling = false
             handler.removeCallbacks(updateTask)
         }
 
-        dialog?.show()
+        dialog.show()
     }
 
     // ==========================================
