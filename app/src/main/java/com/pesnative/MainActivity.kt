@@ -337,6 +337,10 @@ class MainActivity : Activity() {
             testNativeMemoryIntegrity()
         }
 
+        button("Teste de mapeamento das seções PE") {
+            testPeImageMapping()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -5671,6 +5675,30 @@ class MainActivity : Activity() {
                     else "Resultado do teste de capacidade",
                     report,
                     false
+                )
+            }
+        }.start()
+    }
+
+    private fun testPeImageMapping() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Mapeamento PE", "Copiando e verificando as seções de PES2019.exe.\nAguarde a conclusão.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeImageMappingTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro no teste PE: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Mapeamento PE aprovado" else "Resultado do mapeamento PE",
+                    result.second, false
                 )
             }
         }.start()
