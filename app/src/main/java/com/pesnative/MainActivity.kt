@@ -329,6 +329,10 @@ class MainActivity : Activity() {
             testNativeMemoryConcurrency()
         }
 
+        button("Teste de fragmentação e reutilização da memória nativa") {
+            testNativeMemoryFragmentation()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -1659,6 +1663,216 @@ class MainActivity : Activity() {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
                     if (approved) "Estresse prolongado da memória aprovado" else "Resultado do estresse prolongado",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE FRAGMENTAÇÃO LÓGICA / REUTILIZAÇÃO
+    // ==========================================
+
+    private fun testNativeMemoryFragmentation() {
+        if (analyzing) return
+
+        val blockSizes = longArrayOf(
+            256L, 512L, 1024L, 2048L, 4096L, 8192L, 16384L, 32768L
+        )
+        val initialBlocks = 64
+        val blocksToRelease = 32
+        val replacementBlocks = 32
+
+        startLoading(
+            "Teste de fragmentação da memória nativa",
+            "Alocando blocos de tamanhos variados, liberando parte deles " +
+                "e realizando novas alocações. Aguarde."
+        )
+
+        Thread {
+            val startedAt = SystemClock.elapsedRealtime()
+            val liveSizes = ArrayList<Long>()
+            var initialEmpty = false
+            var initialAllocations = 0
+            var releasedBlocks = 0
+            var replacementAllocations = 0
+            var expectedBytesAfterRelease = -1L
+            var expectedBytesAfterReplacement = -1L
+            var releaseStateCorrect = false
+            var replacementStateCorrect = false
+            var cleanupCount = -1
+            var finalBytes = -1L
+            var finalBlocks = -1
+            var error: String? = null
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                val initial = NativeMemoryManager.getInfo()
+                if (initial.allocatedBytes != 0L || initial.allocationCount != 0) {
+                    throw IllegalStateException(
+                        "O teste exige memória nativa vazia. Estado encontrado: " +
+                            "${initial.allocatedBytes} bytes / ${initial.allocationCount} blocos."
+                    )
+                }
+                initialEmpty = true
+
+                repeat(initialBlocks) { index ->
+                    val size = blockSizes[index % blockSizes.size]
+                    val address = NativeMemoryManager.allocate(size)
+                    if (address == 0L) {
+                        throw IllegalStateException("Alocação ${index + 1} de $size bytes foi rejeitada.")
+                    }
+                    liveSizes.add(size)
+                    initialAllocations++
+                }
+
+                val afterInitial = NativeMemoryManager.getInfo()
+                val expectedInitialBytes = liveSizes.sum()
+                if (afterInitial.allocationCount != initialBlocks ||
+                    afterInitial.allocatedBytes != expectedInitialBytes
+                ) {
+                    throw IllegalStateException(
+                        "Contabilização inicial divergente: esperado $initialBlocks blocos / " +
+                            "$expectedInitialBytes bytes; recebido ${afterInitial.allocationCount} / " +
+                            "${afterInitial.allocatedBytes}."
+                    )
+                }
+
+                // A API disponível expõe freeLast(), não liberação por endereço.
+                // Portanto, removemos os últimos blocos em ordem LIFO e registramos
+                // explicitamente os tamanhos para conferir os contadores.
+                repeat(blocksToRelease) {
+                    if (!NativeMemoryManager.freeLast()) {
+                        throw IllegalStateException("Falha ao liberar bloco ${it + 1}.")
+                    }
+                    liveSizes.removeAt(liveSizes.lastIndex)
+                    releasedBlocks++
+                }
+
+                expectedBytesAfterRelease = liveSizes.sum()
+                val afterRelease = NativeMemoryManager.getInfo()
+                releaseStateCorrect =
+                    afterRelease.allocationCount == initialBlocks - blocksToRelease &&
+                    afterRelease.allocatedBytes == expectedBytesAfterRelease
+
+                if (!releaseStateCorrect) {
+                    throw IllegalStateException(
+                        "Contabilização após liberações divergente: esperado " +
+                            "${initialBlocks - blocksToRelease} blocos / $expectedBytesAfterRelease bytes; " +
+                            "recebido ${afterRelease.allocationCount} / ${afterRelease.allocatedBytes}."
+                    )
+                }
+
+                repeat(replacementBlocks) { index ->
+                    val size = blockSizes[(index * 3 + 2) % blockSizes.size]
+                    val address = NativeMemoryManager.allocate(size)
+                    if (address == 0L) {
+                        throw IllegalStateException("Nova alocação ${index + 1} de $size bytes foi rejeitada.")
+                    }
+                    liveSizes.add(size)
+                    replacementAllocations++
+                }
+
+                expectedBytesAfterReplacement = liveSizes.sum()
+                val afterReplacement = NativeMemoryManager.getInfo()
+                replacementStateCorrect =
+                    afterReplacement.allocationCount == initialBlocks &&
+                    afterReplacement.allocatedBytes == expectedBytesAfterReplacement
+
+                if (!replacementStateCorrect) {
+                    throw IllegalStateException(
+                        "Contabilização após novas alocações divergente: esperado " +
+                            "$initialBlocks blocos / $expectedBytesAfterReplacement bytes; " +
+                            "recebido ${afterReplacement.allocationCount} / ${afterReplacement.allocatedBytes}."
+                    )
+                }
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                try {
+                    cleanupCount = NativeMemoryManager.releaseAll()
+                } catch (e: Exception) {
+                    if (error == null) error = "Falha na limpeza: ${e.message}"
+                } catch (e: LinkageError) {
+                    if (error == null) error = "Falha JNI durante a limpeza: ${e.message}"
+                }
+
+                try {
+                    val finalInfo = NativeMemoryManager.getInfo()
+                    finalBytes = finalInfo.allocatedBytes
+                    finalBlocks = finalInfo.allocationCount
+                } catch (e: Exception) {
+                    if (error == null) error = "Falha ao consultar estado final: ${e.message}"
+                } catch (e: LinkageError) {
+                    if (error == null) error = "Falha JNI ao consultar estado final: ${e.message}"
+                }
+            }
+
+            val approved = error == null && initialEmpty &&
+                initialAllocations == initialBlocks &&
+                releasedBlocks == blocksToRelease &&
+                replacementAllocations == replacementBlocks &&
+                releaseStateCorrect && replacementStateCorrect &&
+                finalBytes == 0L && finalBlocks == 0
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE FRAGMENTAÇÃO LÓGICA E REUTILIZAÇÃO DA MEMÓRIA NATIVA")
+                appendLine("================================================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO")
+                appendLine("----------------------------------------")
+                appendLine("Blocos iniciais: $initialBlocks")
+                appendLine("Tamanhos utilizados: 256 bytes a 32 KB")
+                appendLine("Liberações intermediárias: $blocksToRelease")
+                appendLine("Novas alocações: $replacementBlocks")
+                appendLine("Padrão de liberação: LIFO (último bloco alocado, primeiro liberado)")
+                appendLine()
+                appendLine("RESULTADOS")
+                appendLine("----------------------------------------")
+                appendLine("Estado inicial vazio: ${if (initialEmpty) "SIM" else "NÃO"}")
+                appendLine("Alocações iniciais: $initialAllocations / $initialBlocks")
+                appendLine("Liberações intermediárias: $releasedBlocks / $blocksToRelease")
+                appendLine("Contabilização após liberações: ${if (releaseStateCorrect) "CORRETA" else "INCORRETA"}")
+                appendLine("Bytes esperados após liberações: $expectedBytesAfterRelease")
+                appendLine("Novas alocações: $replacementAllocations / $replacementBlocks")
+                appendLine("Contabilização após novas alocações: ${if (replacementStateCorrect) "CORRETA" else "INCORRETA"}")
+                appendLine("Bytes esperados após novas alocações: $expectedBytesAfterReplacement")
+                appendLine("Blocos liberados na limpeza final: $cleanupCount")
+                appendLine("Memória final: $finalBytes bytes")
+                appendLine("Blocos finais: $finalBlocks")
+                appendLine("Tempo total: $elapsed ms")
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("----------------------------------------")
+                    appendLine(error)
+                }
+                appendLine()
+                appendLine("OBSERVAÇÃO TÉCNICA")
+                appendLine("----------------------------------------")
+                appendLine("Este teste valida alocações de tamanhos variados, liberação LIFO, " +
+                    "reutilização e consistência dos contadores. A API atual não libera " +
+                    "por endereço; portanto, este teste não mede diretamente buracos " +
+                    "intercalados no heap nem fragmentação física.")
+                appendLine()
+                appendLine("================================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("================================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    if (approved) "Teste de memória aprovado" else "Resultado do teste de memória",
                     report,
                     false
                 )
