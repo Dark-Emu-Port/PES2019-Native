@@ -297,6 +297,10 @@ class MainActivity : Activity() {
             testNativeRuntimeStability()
         }
 
+        button("Teste de estresse repetitivo (10 ciclos)") {
+            testNativeRepeatedStress()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -3223,6 +3227,394 @@ class MainActivity : Activity() {
                 showReport(
                     if (approved) "Estabilidade aprovada"
                     else "Resultado do teste de estabilidade",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+
+    // ==========================================
+    // TESTE DE ESTRESSE REPETITIVO - 10 CICLOS
+    // ==========================================
+
+    private fun testNativeRepeatedStress() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de estresse repetitivo",
+            "Executando 10 ciclos com 8 workers e 24 tarefas por ciclo.\n\n" +
+            "O teste verificará resultados, encerramento e limpeza em cada ciclo."
+        )
+
+        Thread {
+            val cycles = 10
+            val workerCount = 8
+            val taskCount = 24
+            val taskLimit = 5_000_000L
+            val expected = taskLimit * (taskLimit + 1L) / 2L
+
+            val cycleReports = mutableListOf<String>()
+            var totalWorkersCreated = 0
+            var totalTasksSubmitted = 0
+            var totalTasksCompleted = 0
+            var totalWrongResults = 0
+            var totalRecordsRemoved = 0
+            var peakRunningOverall = 0
+            var successfulCycles = 0
+            var totalShutdownMs = 0L
+            var totalCycleMs = 0L
+            var finalWorkers = -1
+            var finalPending = -1
+            var finalTaskCount = -1
+            var ownsRuntimeResources = false
+            var error: String? = null
+
+            val startedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                if (NativeRuntime.getNativeThreadCount() != 0 ||
+                    NativeRuntime.getTaskCount() != 0
+                ) {
+                    throw IllegalStateException(
+                        "O gerenciador não está vazio. Encerre os workers " +
+                        "e limpe as tarefas antes de iniciar o teste."
+                    )
+                }
+
+                ownsRuntimeResources = true
+
+                for (cycle in 1..cycles) {
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido pelo usuário.")
+                    }
+
+                    val cycleStart = SystemClock.elapsedRealtime()
+                    val workerIds = mutableListOf<Int>()
+                    val taskIds = mutableListOf<Int>()
+                    val taskResults = LongArray(taskCount) { -1L }
+                    val taskStates = IntArray(taskCount) {
+                        NativeRuntime.TASK_NOT_FOUND
+                    }
+
+                    var cyclePeakRunning = 0
+                    var cycleCompleted = 0
+                    var cycleWrong = 0
+                    var cycleShutdownConfirmed = false
+                    var cycleShutdownMs = -1L
+                    var cycleRemoved = -1
+                    var cycleWorkersAfterStop = -1
+                    var cyclePendingAfterStop = -1
+                    var cycleError: String? = null
+
+                    try {
+                        repeat(workerCount) { workerIndex ->
+                            val workerId = NativeRuntime.createNativeThread()
+                            if (workerId <= 0) {
+                                throw IllegalStateException(
+                                    "Ciclo $cycle: falha ao criar worker ${workerIndex + 1}."
+                                )
+                            }
+                            workerIds.add(workerId)
+                        }
+
+                        if (workerIds.size != workerCount ||
+                            workerIds.distinct().size != workerCount
+                        ) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: IDs de workers inválidos ou repetidos."
+                            )
+                        }
+
+                        totalWorkersCreated += workerIds.size
+
+                        repeat(taskCount) { taskIndex ->
+                            val taskId = NativeRuntime.enqueueSumTask(taskLimit)
+                            if (taskId <= 0) {
+                                throw IllegalStateException(
+                                    "Ciclo $cycle: falha ao enviar tarefa ${taskIndex + 1}."
+                                )
+                            }
+                            taskIds.add(taskId)
+                        }
+
+                        if (taskIds.size != taskCount ||
+                            taskIds.distinct().size != taskCount
+                        ) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: IDs de tarefas inválidos ou repetidos."
+                            )
+                        }
+
+                        totalTasksSubmitted += taskIds.size
+
+                        val deadline =
+                            SystemClock.elapsedRealtime() + 30_000L
+
+                        while (!destroyed &&
+                            SystemClock.elapsedRealtime() < deadline
+                        ) {
+                            var runningNow = 0
+                            var completedNow = 0
+                            var failedNow = 0
+
+                            for (i in taskIds.indices) {
+                                taskStates[i] =
+                                    NativeRuntime.getTaskState(taskIds[i])
+
+                                when (taskStates[i]) {
+                                    NativeRuntime.TASK_RUNNING -> runningNow++
+                                    NativeRuntime.TASK_COMPLETED -> completedNow++
+                                    NativeRuntime.TASK_CANCELLED,
+                                    NativeRuntime.TASK_NOT_FOUND -> failedNow++
+                                }
+                            }
+
+                            if (runningNow > cyclePeakRunning) {
+                                cyclePeakRunning = runningNow
+                            }
+
+                            if (completedNow == taskCount) break
+
+                            if (failedNow > 0) {
+                                throw IllegalStateException(
+                                    "Ciclo $cycle: tarefa cancelada ou não encontrada."
+                                )
+                            }
+
+                            Thread.sleep(2)
+                        }
+
+                        if (destroyed) {
+                            throw IllegalStateException("Teste interrompido pelo usuário.")
+                        }
+
+                        for (i in taskIds.indices) {
+                            taskStates[i] =
+                                NativeRuntime.getTaskState(taskIds[i])
+
+                            if (taskStates[i] == NativeRuntime.TASK_COMPLETED) {
+                                taskResults[i] =
+                                    NativeRuntime.getTaskResult(taskIds[i])
+                                cycleCompleted++
+
+                                if (taskResults[i] != expected) {
+                                    cycleWrong++
+                                }
+                            } else {
+                                cycleWrong++
+                            }
+                        }
+
+                        if (cycleCompleted != taskCount || cycleWrong != 0) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: resultados incompletos ou incorretos."
+                            )
+                        }
+
+                        val pendingBeforeStop =
+                            NativeRuntime.getPendingTaskCount()
+
+                        if (pendingBeforeStop != 0) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: existem tarefas pendentes antes do encerramento."
+                            )
+                        }
+
+                        val shutdownStart = SystemClock.elapsedRealtime()
+                        cycleShutdownConfirmed =
+                            NativeRuntime.stopAllNativeThreads()
+                        cycleShutdownMs =
+                            SystemClock.elapsedRealtime() - shutdownStart
+                        totalShutdownMs += cycleShutdownMs
+
+                        if (!cycleShutdownConfirmed) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: runtime não confirmou o encerramento."
+                            )
+                        }
+
+                        cycleWorkersAfterStop =
+                            NativeRuntime.getNativeThreadCount()
+                        cyclePendingAfterStop =
+                            NativeRuntime.getPendingTaskCount()
+
+                        if (cycleWorkersAfterStop != 0 ||
+                            cyclePendingAfterStop != 0
+                        ) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: sobraram workers ou tarefas pendentes."
+                            )
+                        }
+
+                        cycleRemoved = NativeRuntime.clearFinishedTasks()
+                        totalRecordsRemoved += cycleRemoved
+
+                        val remaining = NativeRuntime.getTaskCount()
+                        if (cycleRemoved != taskCount || remaining != 0) {
+                            throw IllegalStateException(
+                                "Ciclo $cycle: limpeza incompleta ($remaining registros restantes)."
+                            )
+                        }
+
+                        totalTasksCompleted += cycleCompleted
+                        totalWrongResults += cycleWrong
+                        if (cyclePeakRunning > peakRunningOverall) {
+                            peakRunningOverall = cyclePeakRunning
+                        }
+
+                        successfulCycles++
+                    } catch (e: Exception) {
+                        cycleError = e.message ?: "Erro desconhecido."
+                        throw e
+                    } finally {
+                        // Garante que um ciclo com falha também não deixe workers ativos.
+                        try {
+                            NativeRuntime.stopAllNativeThreads()
+                            val remaining = NativeRuntime.getTaskCount()
+                            if (remaining > 0) {
+                                val removed = NativeRuntime.clearFinishedTasks()
+                                if (cycleRemoved < 0) {
+                                    cycleRemoved = removed
+                                    totalRecordsRemoved += removed
+                                }
+                            }
+                        } catch (cleanupError: Exception) {
+                            cycleError = cycleError
+                                ?: "Falha na limpeza do ciclo: ${cleanupError.message}"
+                        }
+                    }
+
+                    val cycleElapsed =
+                        SystemClock.elapsedRealtime() - cycleStart
+                    totalCycleMs += cycleElapsed
+
+                    cycleReports.add(
+                        buildString {
+                            appendLine("CICLO $cycle")
+                            appendLine("------------------------------")
+                            appendLine("Workers criados: ${workerIds.size} / $workerCount")
+                            appendLine("Tarefas enviadas: ${taskIds.size} / $taskCount")
+                            appendLine("Tarefas concluídas: $cycleCompleted / $taskCount")
+                            appendLine("Resultados incorretos: $cycleWrong")
+                            appendLine("Pico simultâneo: $cyclePeakRunning")
+                            appendLine("Encerramento confirmado: ${if (cycleShutdownConfirmed) "SIM" else "NÃO"}")
+                            appendLine("Tempo de encerramento: $cycleShutdownMs ms")
+                            appendLine("Workers restantes: $cycleWorkersAfterStop")
+                            appendLine("Pendentes restantes: $cyclePendingAfterStop")
+                            appendLine("Registros removidos: $cycleRemoved")
+                            appendLine("Tempo do ciclo: $cycleElapsed ms")
+                            if (cycleError != null) {
+                                appendLine("Erro: $cycleError")
+                            }
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Erro JNI: ${e.message}"
+            } finally {
+                if (ownsRuntimeResources) {
+                    try {
+                        NativeRuntime.stopAllNativeThreads()
+                        if (NativeRuntime.getTaskCount() > 0) {
+                            totalRecordsRemoved +=
+                                NativeRuntime.clearFinishedTasks()
+                        }
+                        finalWorkers = NativeRuntime.getNativeThreadCount()
+                        finalPending = NativeRuntime.getPendingTaskCount()
+                        finalTaskCount = NativeRuntime.getTaskCount()
+                    } catch (cleanupError: Exception) {
+                        error = error
+                            ?: "Falha na limpeza final: ${cleanupError.message}"
+                    } catch (cleanupError: LinkageError) {
+                        error = error
+                            ?: "Falha JNI na limpeza final: ${cleanupError.message}"
+                    }
+                }
+            }
+
+            val elapsedMs =
+                SystemClock.elapsedRealtime() - startedAt
+
+            val approved =
+                error == null &&
+                successfulCycles == cycles &&
+                totalWorkersCreated == cycles * workerCount &&
+                totalTasksSubmitted == cycles * taskCount &&
+                totalTasksCompleted == cycles * taskCount &&
+                totalWrongResults == 0 &&
+                peakRunningOverall > 0 &&
+                finalWorkers == 0 &&
+                finalPending == 0 &&
+                finalTaskCount == 0
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE ESTRESSE REPETITIVO")
+                appendLine("==============================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO")
+                appendLine("------------------------------")
+                appendLine("Ciclos solicitados: $cycles")
+                appendLine("Workers por ciclo: $workerCount")
+                appendLine("Tarefas por ciclo: $taskCount")
+                appendLine("Limite por tarefa: $taskLimit")
+                appendLine("Resultado esperado por tarefa: $expected")
+                appendLine()
+                appendLine("RESUMO GERAL")
+                appendLine("------------------------------")
+                appendLine("Ciclos aprovados: $successfulCycles / $cycles")
+                appendLine("Workers criados no total: $totalWorkersCreated")
+                appendLine("Tarefas enviadas: $totalTasksSubmitted")
+                appendLine("Tarefas concluídas: $totalTasksCompleted")
+                appendLine("Resultados incorretos: $totalWrongResults")
+                appendLine("Pico simultâneo observado: $peakRunningOverall")
+                appendLine("Tempo acumulado de encerramento: $totalShutdownMs ms")
+                appendLine("Registros removidos: $totalRecordsRemoved")
+                appendLine()
+                appendLine("DETALHES DOS CICLOS")
+                appendLine("==============================")
+                appendLine()
+                cycleReports.forEach {
+                    appendLine(it)
+                    appendLine()
+                }
+                appendLine("LIMPEZA FINAL")
+                appendLine("------------------------------")
+                appendLine("Workers restantes: $finalWorkers")
+                appendLine("Tarefas pendentes: $finalPending")
+                appendLine("Registros restantes: $finalTaskCount")
+                appendLine("Tempo dos ciclos: $totalCycleMs ms")
+                appendLine("Tempo total: $elapsedMs ms")
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("------------------------------")
+                    appendLine(error)
+                }
+                appendLine()
+                appendLine("==============================")
+                appendLine(
+                    "RESULTADO: " +
+                    if (approved) "APROVADO" else "REPROVADO"
+                )
+                appendLine("==============================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    if (approved) "Estresse repetitivo aprovado"
+                    else "Resultado do teste de estresse",
                     report,
                     false
                 )
