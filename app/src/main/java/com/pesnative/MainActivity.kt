@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -34,6 +35,8 @@ class MainActivity : Activity() {
 
     private var analyzing = false
     private var loadingDialog: AlertDialog? = null
+
+    @Volatile
     private var destroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,9 +115,11 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 16f
             setTextColor(Color.WHITE)
+
             backgroundTintList = ColorStateList.valueOf(
                 Color.rgb(35, 83, 150)
             )
+
             setOnClickListener { action() }
         }
 
@@ -127,6 +132,10 @@ class MainActivity : Activity() {
 
         page.addView(view, params)
     }
+
+    // ==========================================
+    // SELEÇÃO DA PASTA
+    // ==========================================
 
     private fun folderUri(): Uri? {
         val saved = prefs.getString(folderKey, null)
@@ -248,6 +257,10 @@ class MainActivity : Activity() {
             showNativeThreadManager()
         }
 
+        button("Testar tarefa nativa") {
+            testNativeSumTask()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -312,7 +325,10 @@ class MainActivity : Activity() {
                     appendLine("------------------------------")
                     appendLine("Estado: ${runtime.state}")
                     appendLine("Biblioteca: ${runtime.libraryName}")
-                    appendLine("Arquitetura do sistema: ${runtime.architecture}")
+                    appendLine(
+                        "Arquitetura do sistema: " +
+                        runtime.architecture
+                    )
                     appendLine("Mensagem: ${runtime.message}")
                     appendLine()
 
@@ -331,31 +347,25 @@ class MainActivity : Activity() {
                         val memoryTest =
                             NativeRuntime.testMemory()
 
-                        appendLine(
-                            if (memoryTest) "malloc: OK"
-                            else "malloc: FALHOU OU TESTE INCOMPLETO"
-                        )
+                        val status = if (memoryTest) {
+                            "OK"
+                        } else {
+                            "FALHOU OU TESTE INCOMPLETO"
+                        }
 
-                        appendLine(
-                            if (memoryTest) "calloc: OK"
-                            else "calloc: FALHOU OU TESTE INCOMPLETO"
-                        )
-
-                        appendLine(
-                            if (memoryTest) "realloc: OK"
-                            else "realloc: FALHOU OU TESTE INCOMPLETO"
-                        )
-
-                        appendLine(
-                            if (memoryTest) "free: OK"
-                            else "free: FALHOU OU TESTE INCOMPLETO"
-                        )
-
+                        appendLine("malloc: $status")
+                        appendLine("calloc: $status")
+                        appendLine("realloc: $status")
+                        appendLine("free: $status")
                         appendLine()
 
                         appendLine(
                             "Resultado: " +
-                            if (memoryTest) "APROVADO" else "REPROVADO"
+                            if (memoryTest) {
+                                "APROVADO"
+                            } else {
+                                "REPROVADO"
+                            }
                         )
                     } else {
                         appendLine("RUNTIME NATIVO NÃO CARREGADO")
@@ -390,7 +400,6 @@ class MainActivity : Activity() {
     // ==========================================
 
     private fun showNativeMemoryManager() {
-
         if (analyzing) return
 
         val runtime = NativeRuntime.initialize()
@@ -481,7 +490,8 @@ class MainActivity : Activity() {
             .create()
 
         addActionButton("Alocar 1 MB") {
-            val address = NativeMemoryManager.allocate(1024L * 1024L)
+            val address =
+                NativeMemoryManager.allocate(1024L * 1024L)
 
             status.text = if (address != 0L) {
                 "Alocação de 1 MB realizada com sucesso."
@@ -518,7 +528,6 @@ class MainActivity : Activity() {
     // ==========================================
 
     private fun showNativeThreadManager() {
-
         if (analyzing) return
 
         val runtime = NativeRuntime.initialize()
@@ -533,7 +542,6 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(12), dp(20), dp(16))
         }
 
-        // CORREÇÃO: ScrollView sem LayoutParams explícito.
         val scrollView = ScrollView(this).apply {
             isFillViewport = false
             addView(container)
@@ -565,7 +573,11 @@ class MainActivity : Activity() {
 
                 appendLine(
                     "Thread ativa: " +
-                    if (NativeThreadManager.isRunning()) "SIM" else "NÃO"
+                    if (NativeThreadManager.isRunning()) {
+                        "SIM"
+                    } else {
+                        "NÃO"
+                    }
                 )
 
                 appendLine("Iterações: ${info.iterations}")
@@ -678,6 +690,174 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DE TAREFA NATIVA
+    // ==========================================
+
+    private fun testNativeSumTask() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de tarefa nativa",
+            "Criando uma thread C++ e calculando a soma " +
+            "de 1 até 1.000.000.\n\n" +
+            "Aguarde o resultado."
+        )
+
+        Thread {
+            val expected = 500000500000L
+            var workerId = -1
+            var stopped = false
+            var result = -1L
+            var elapsedMs = 0L
+            var error: String? = null
+
+            try {
+                val runtime = NativeRuntime.initialize()
+
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                workerId = NativeRuntime.createNativeThread()
+
+                if (workerId < 0) {
+                    throw IllegalStateException(
+                        "Não foi possível criar a thread nativa."
+                    )
+                }
+
+                val startedAt = SystemClock.elapsedRealtime()
+
+                if (!NativeRuntime.requestSumTask(workerId)) {
+                    throw IllegalStateException(
+                        "A thread não aceitou a tarefa de soma."
+                    )
+                }
+
+                val deadline = startedAt + 5000L
+
+                while (!destroyed &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    val current =
+                        NativeRuntime.getSumTaskResult(workerId)
+
+                    if (current == expected) {
+                        result = current
+                        break
+                    }
+
+                    if (current > 0L) {
+                        result = current
+                        break
+                    }
+
+                    Thread.sleep(50)
+                }
+
+                elapsedMs =
+                    SystemClock.elapsedRealtime() - startedAt
+
+                if (result < 0L) {
+                    error = if (destroyed) {
+                        "Teste cancelado pelo encerramento da tela."
+                    } else {
+                        "Tempo limite de 5 segundos atingido."
+                    }
+                }
+
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha na ligação JNI: ${e.message}"
+            } finally {
+                if (workerId >= 0) {
+                    try {
+                        stopped =
+                            NativeRuntime.stopNativeThread(workerId)
+                    } catch (e: Exception) {
+                        error = error ?:
+                            "Falha ao encerrar a thread: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?:
+                            "Falha JNI ao encerrar: ${e.message}"
+                    }
+                }
+            }
+
+            val approved =
+                error == null && result == expected && stopped
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE TAREFA NATIVA")
+                appendLine("==============================")
+                appendLine()
+
+                appendLine("RUNTIME")
+                appendLine("------------------------------")
+                appendLine("Biblioteca: libpesnative.so")
+                appendLine("Linguagem: C++ / JNI")
+                appendLine("ID da thread: $workerId")
+                appendLine()
+
+                appendLine("TAREFA")
+                appendLine("------------------------------")
+                appendLine("Operação: soma de 1 até 1.000.000")
+                appendLine("Valor esperado: $expected")
+
+                appendLine(
+                    "Valor obtido: " +
+                    if (result >= 0L) {
+                        result.toString()
+                    } else {
+                        "Não disponível"
+                    }
+                )
+
+                appendLine("Tempo de espera: $elapsedMs ms")
+                appendLine()
+
+                appendLine("ENCERRAMENTO")
+                appendLine("------------------------------")
+                appendLine(
+                    "Thread encerrada: " +
+                    if (stopped) "SIM" else "NÃO"
+                )
+
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("------------------------------")
+                    appendLine(error)
+                }
+
+                appendLine()
+                appendLine("==============================")
+                appendLine(
+                    "RESULTADO: " +
+                    if (approved) "APROVADO" else "REPROVADO"
+                )
+                appendLine("==============================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = if (approved) {
+                        "Tarefa nativa aprovada"
+                    } else {
+                        "Resultado da tarefa nativa"
+                    },
+                    report = report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // RELATÓRIO COMPLETO: PASTA + DLLs
     // ==========================================
 
@@ -702,7 +882,8 @@ class MainActivity : Activity() {
 
         Thread {
             val report = try {
-                val folder = GameFolderInspector.inspect(appContext, uri)
+                val folder =
+                    GameFolderInspector.inspect(appContext, uri)
 
                 val folderReport = buildString {
                     appendLine("RELATÓRIO PES 2019 NATIVE")
@@ -724,13 +905,18 @@ class MainActivity : Activity() {
                             folder.entries.count { !it.isDirectory }
                         )
 
-                        appendLine("Executáveis: ${folder.executables.size}")
+                        appendLine(
+                            "Executáveis: ${folder.executables.size}"
+                        )
+
                         appendLine()
                         appendLine("ARQUIVOS .EXE")
                         appendLine("--------------------------")
 
                         if (folder.executables.isEmpty()) {
-                            appendLine("Nenhum .exe encontrado na raiz.")
+                            appendLine(
+                                "Nenhum .exe encontrado na raiz."
+                            )
                         } else {
                             folder.executables.forEach {
                                 appendLine(it)
@@ -767,13 +953,15 @@ class MainActivity : Activity() {
                             "Falha ao analisar PES2019.exe:\n" +
                             analysis.report
                         } else {
-                            val inspection = GameLibraryInspector.inspect(
-                                context = appContext,
-                                treeUri = uri,
-                                importedNames = analysis.imports.map {
-                                    it.name
-                                }
-                            )
+                            val inspection =
+                                GameLibraryInspector.inspect(
+                                    context = appContext,
+                                    treeUri = uri,
+                                    importedNames =
+                                        analysis.imports.map {
+                                            it.name
+                                        }
+                                )
 
                             inspection.report
                         }
@@ -1218,8 +1406,8 @@ class MainActivity : Activity() {
                     "Verificação concluída",
                     "Executáveis encontrados:\n\n" +
                     result.executables.joinToString("\n") +
-                    "\n\nO runtime Android ainda não foi " +
-                    "implementado. Use Analisar executável PE " +
+                    "\n\nA execução do jogo de PC ainda não " +
+                    "foi implementada. Use Analisar executável PE " +
                     "para verificar a estrutura do jogo."
                 )
             }
