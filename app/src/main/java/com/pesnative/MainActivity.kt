@@ -313,6 +313,10 @@ class MainActivity : Activity() {
             testNativeMemoryLimitsAndRecovery()
         }
 
+        button("Teste de capacidade máxima da memória (4.096 blocos)") {
+            testNativeMemoryAllocationCapacity()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -980,6 +984,212 @@ class MainActivity : Activity() {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
                     if (approved) "Limites de memória aprovados" else "Resultado do teste de limites",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE CAPACIDADE MÁXIMA DE ALOCAÇÕES NATIVAS
+    // ==========================================
+
+    private fun testNativeMemoryAllocationCapacity() {
+        if (analyzing) return
+
+        val maxAllocations = 4096
+        val blockBytes = 1024L
+        val recoveryCount = 32
+
+        startLoading(
+            "Capacidade máxima da memória",
+            "Testando até 4.096 blocos nativos de 1 KB (aproximadamente 4 MB).\n\n" +
+                "O teste verifica a rejeição do bloco 4.097, libera alguns blocos " +
+                "e confirma se as posições liberadas podem ser reutilizadas."
+        )
+
+        Thread {
+            val steps = mutableListOf<String>()
+            var initialEmpty = false
+            var accepted = 0
+            var rejected4097 = false
+            var countAtLimit = -1
+            var bytesAtLimit = -1L
+            var preservedAtLimit = false
+            var individualFreed = 0
+            var reallocated = 0
+            var releaseAllCount = -1
+            var finalBytes = -1L
+            var finalBlocks = -1
+            var peakBytes = 0L
+            var error: String? = null
+            var ownsTestMemory = false
+            val startedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                val initial = NativeMemoryManager.getInfo()
+                if (initial.allocatedBytes != 0L || initial.allocationCount != 0) {
+                    throw IllegalStateException(
+                        "O teste exige a memória nativa vazia. Foram encontrados " +
+                            "${initial.allocationCount} bloco(s) e ${initial.allocatedBytes} bytes. " +
+                            "Libere os blocos existentes antes de iniciar."
+                    )
+                }
+                initialEmpty = true
+                ownsTestMemory = true
+                steps.add("Estado inicial: 0 bytes / 0 blocos - OK")
+
+                // Cada bloco tem apenas 1 KB: 4.096 blocos totalizam cerca de 4 MB.
+                while (accepted < maxAllocations) {
+                    val address = NativeMemoryManager.allocate(blockBytes)
+                    if (address == 0L) break
+                    accepted++
+                    if (accepted % 512 == 0) {
+                        val info = NativeMemoryManager.getInfo()
+                        peakBytes = maxOf(peakBytes, info.allocatedBytes)
+                    }
+                }
+
+                val atLimit = NativeMemoryManager.getInfo()
+                countAtLimit = atLimit.allocationCount
+                bytesAtLimit = atLimit.allocatedBytes
+                peakBytes = maxOf(peakBytes, bytesAtLimit)
+                val reachedLimit = accepted == maxAllocations &&
+                    countAtLimit == maxAllocations &&
+                    bytesAtLimit == maxAllocations * blockBytes
+                steps.add("Blocos aceitos: $accepted / $maxAllocations")
+                steps.add("Contabilização no limite: $countAtLimit bloco(s) / $bytesAtLimit bytes")
+                steps.add("Capacidade de 4.096 blocos atingida: ${if (reachedLimit) "SIM" else "NÃO"}")
+                if (!reachedLimit) {
+                    throw IllegalStateException(
+                        "A capacidade máxima não foi atingida. O gerenciador aceitou " +
+                            "$accepted bloco(s) e registrou ${atLimit.allocationCount}. " +
+                            "Pode haver limite adicional ou falta de memória."
+                    )
+                }
+
+                // A solicitação 4.097 deve ser recusada sem alterar o estado.
+                val extraAddress = NativeMemoryManager.allocate(blockBytes)
+                val afterExtra = NativeMemoryManager.getInfo()
+                rejected4097 = extraAddress == 0L
+                preservedAtLimit = afterExtra.allocationCount == maxAllocations &&
+                    afterExtra.allocatedBytes == maxAllocations * blockBytes
+                steps.add("Alocação 4.097 rejeitada: ${if (rejected4097) "SIM" else "NÃO"}")
+                steps.add("Estado preservado após rejeição: ${if (preservedAtLimit) "SIM" else "NÃO"}")
+                if (!rejected4097 || !preservedAtLimit) {
+                    throw IllegalStateException("O limite de alocações não foi aplicado corretamente.")
+                }
+
+                // Libera 32 blocos e confirma que 32 novas alocações são aceitas.
+                repeat(recoveryCount) {
+                    if (NativeMemoryManager.freeLast()) individualFreed++ else return@repeat
+                }
+                val afterIndividual = NativeMemoryManager.getInfo()
+                val individualStateOk = individualFreed == recoveryCount &&
+                    afterIndividual.allocationCount == maxAllocations - recoveryCount &&
+                    afterIndividual.allocatedBytes == (maxAllocations - recoveryCount) * blockBytes
+                steps.add("Liberações individuais: $individualFreed / $recoveryCount")
+                steps.add("Contabilização após liberações: ${afterIndividual.allocationCount} bloco(s) / ${afterIndividual.allocatedBytes} bytes")
+                if (!individualStateOk) {
+                    throw IllegalStateException("As liberações individuais não produziram o estado esperado.")
+                }
+
+                repeat(recoveryCount) {
+                    if (NativeMemoryManager.allocate(blockBytes) != 0L) reallocated++ else return@repeat
+                }
+                val afterReallocation = NativeMemoryManager.getInfo()
+                val reallocationStateOk = reallocated == recoveryCount &&
+                    afterReallocation.allocationCount == maxAllocations &&
+                    afterReallocation.allocatedBytes == maxAllocations * blockBytes
+                peakBytes = maxOf(peakBytes, afterReallocation.allocatedBytes)
+                steps.add("Novas alocações após liberar espaço: $reallocated / $recoveryCount")
+                steps.add("Capacidade restaurada: ${if (reallocationStateOk) "SIM" else "NÃO"}")
+                if (!reallocationStateOk) {
+                    throw IllegalStateException("O gerenciador não reutilizou corretamente os espaços liberados.")
+                }
+
+                releaseAllCount = NativeMemoryManager.releaseAll()
+                val afterCleanup = NativeMemoryManager.getInfo()
+                val cleanupOk = releaseAllCount == maxAllocations &&
+                    afterCleanup.allocatedBytes == 0L && afterCleanup.allocationCount == 0
+                steps.add("Liberação em lote: $releaseAllCount bloco(s)")
+                steps.add("Estado vazio após limpeza: ${if (cleanupOk) "SIM" else "NÃO"}")
+                if (!cleanupOk) {
+                    throw IllegalStateException("A limpeza em lote não removeu todos os blocos.")
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                if (ownsTestMemory) {
+                    try {
+                        NativeMemoryManager.releaseAll()
+                    } catch (_: Exception) {
+                    } catch (_: LinkageError) {
+                    }
+                }
+                try {
+                    val finalInfo = NativeMemoryManager.getInfo()
+                    finalBytes = finalInfo.allocatedBytes
+                    finalBlocks = finalInfo.allocationCount
+                } catch (_: Exception) {
+                    finalBytes = -1L
+                    finalBlocks = -1
+                } catch (_: LinkageError) {
+                    finalBytes = -1L
+                    finalBlocks = -1
+                }
+            }
+
+            val elapsed = SystemClock.elapsedRealtime() - startedAt
+            val approved = error == null && initialEmpty &&
+                accepted == maxAllocations && rejected4097 && preservedAtLimit &&
+                individualFreed == recoveryCount && reallocated == recoveryCount &&
+                releaseAllCount == maxAllocations && finalBytes == 0L && finalBlocks == 0
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE CAPACIDADE MÁXIMA DA MEMÓRIA NATIVA")
+                appendLine("================================================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO")
+                appendLine("----------------------------------------")
+                appendLine("Limite configurado: 4.096 blocos")
+                appendLine("Tamanho por bloco: 1.024 bytes")
+                appendLine("Memória máxima deste teste: 4 MB")
+                appendLine("Liberações para recuperação: $recoveryCount")
+                appendLine()
+                appendLine("RESULTADOS")
+                appendLine("----------------------------------------")
+                steps.forEach { appendLine(it) }
+                appendLine()
+                appendLine("Pico observado: $peakBytes bytes")
+                appendLine("Tempo total: $elapsed ms")
+                appendLine("Memória final: $finalBytes bytes")
+                appendLine("Blocos finais: $finalBlocks")
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("----------------------------------------")
+                    appendLine(error)
+                }
+                appendLine()
+                appendLine("================================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("================================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    if (approved) "Capacidade de memória aprovada" else "Resultado do teste de capacidade",
                     report,
                     false
                 )
