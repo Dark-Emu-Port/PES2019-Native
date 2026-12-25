@@ -144,7 +144,7 @@ class MainActivity : Activity() {
 
         return try {
             Uri.parse(saved)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
@@ -190,7 +190,7 @@ class MainActivity : Activity() {
 
         try {
             startActivityForResult(intent, folderRequest)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             message(
                 "Erro",
                 "Não foi possível abrir o seletor de pastas."
@@ -262,9 +262,13 @@ class MainActivity : Activity() {
             testNativeSumTask()
         }
 
-        // NOVO TESTE
         button("Testar múltiplas threads") {
             testMultipleNativeThreads()
+        }
+
+        // NOVO: FILA DE TAREFAS
+        button("Testar fila de tarefas nativas") {
+            testNativeTaskQueue()
         }
 
         button("Analisar pasta do jogo") {
@@ -621,6 +625,8 @@ class MainActivity : Activity() {
                     } catch (e: Exception) {
                         status.text =
                             "Erro: ${e.message ?: "Falha na operação."}"
+                    } catch (e: LinkageError) {
+                        status.text = "Erro JNI: ${e.message}"
                     }
 
                     refreshInformation()
@@ -664,7 +670,6 @@ class MainActivity : Activity() {
         }
 
         addActionButton("ATUALIZAR INFORMAÇÕES") {
-            refreshInformation()
             status.text = "Informações atualizadas."
         }
 
@@ -863,7 +868,7 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
-    // NOVO: TESTE DE MÚLTIPLAS THREADS NATIVAS
+    // TESTE DE MÚLTIPLAS THREADS NATIVAS
     // ==========================================
 
     private fun testMultipleNativeThreads() {
@@ -960,7 +965,6 @@ class MainActivity : Activity() {
 
                 val deadline = startedAt1 + 5000L
 
-                // As duas tarefas são enviadas antes da espera.
                 while (
                     !destroyed &&
                     SystemClock.elapsedRealtime() < deadline
@@ -1009,8 +1013,6 @@ class MainActivity : Activity() {
             } catch (e: LinkageError) {
                 error = "Falha na ligação JNI: ${e.message}"
             } finally {
-
-                // Encerrar somente as threads criadas neste teste.
                 if (id1 >= 0) {
                     try {
                         stopped1 =
@@ -1166,6 +1168,279 @@ class MainActivity : Activity() {
                         "Múltiplas threads aprovadas"
                     } else {
                         "Resultado de múltiplas threads"
+                    },
+                    report = report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // NOVO: TESTE DA FILA DE TAREFAS NATIVAS
+    // ==========================================
+
+    private fun testNativeTaskQueue() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste da fila de tarefas",
+            "Criando duas threads nativas e enviando " +
+            "três tarefas para a fila.\n\n" +
+            "Aguarde a conclusão."
+        )
+
+        Thread {
+            val limits = longArrayOf(
+                1_000_000L,
+                2_000_000L,
+                3_000_000L
+            )
+
+            val expected = limits.map { n ->
+                n * (n + 1L) / 2L
+            }
+
+            val workerIds = mutableListOf<Int>()
+            val taskIds = mutableListOf<Int>()
+            val results = LongArray(limits.size) { -1L }
+
+            val states = IntArray(limits.size) {
+                NativeRuntime.TASK_NOT_FOUND
+            }
+
+            var stoppedCount = 0
+            var removedCount = 0
+            var elapsedMs = 0L
+            var error: String? = null
+
+            val startedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+
+                if (runtime.state !=
+                    NativeRuntime.RuntimeState.LOADED
+                ) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                repeat(2) {
+                    val id = NativeRuntime.createNativeThread()
+
+                    if (id <= 0) {
+                        throw IllegalStateException(
+                            "Não foi possível criar as duas threads."
+                        )
+                    }
+
+                    workerIds.add(id)
+                }
+
+                for (limit in limits) {
+                    val id = NativeRuntime.enqueueSumTask(limit)
+
+                    if (id <= 0) {
+                        throw IllegalStateException(
+                            "A fila recusou a tarefa de limite $limit."
+                        )
+                    }
+
+                    taskIds.add(id)
+                }
+
+                val deadline = startedAt + 5000L
+
+                while (
+                    !destroyed &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    for (i in taskIds.indices) {
+                        states[i] =
+                            NativeRuntime.getTaskState(taskIds[i])
+
+                        if (states[i] ==
+                            NativeRuntime.TASK_COMPLETED
+                        ) {
+                            results[i] =
+                                NativeRuntime.getTaskResult(taskIds[i])
+                        }
+                    }
+
+                    if (states.all {
+                            it == NativeRuntime.TASK_COMPLETED
+                        }
+                    ) {
+                        break
+                    }
+
+                    if (states.any {
+                            it == NativeRuntime.TASK_CANCELLED ||
+                            it == NativeRuntime.TASK_NOT_FOUND
+                        }
+                    ) {
+                        throw IllegalStateException(
+                            "Uma tarefa foi cancelada ou não encontrada."
+                        )
+                    }
+
+                    Thread.sleep(10)
+                }
+
+                if (states.any {
+                        it != NativeRuntime.TASK_COMPLETED
+                    }
+                ) {
+                    error = if (destroyed) {
+                        "Teste interrompido pelo encerramento da tela."
+                    } else {
+                        "Tempo limite de 5 segundos atingido."
+                    }
+                }
+
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha na ligação JNI: ${e.message}"
+            } finally {
+                elapsedMs =
+                    SystemClock.elapsedRealtime() - startedAt
+
+                for (id in workerIds.distinct()) {
+                    try {
+                        if (NativeRuntime.stopNativeThread(id)) {
+                            stoppedCount++
+                        }
+                    } catch (e: Exception) {
+                        error = error ?:
+                            "Erro ao encerrar thread $id: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?:
+                            "Erro JNI ao encerrar thread $id."
+                    }
+                }
+
+                try {
+                    if (NativeRuntime.isLoaded() &&
+                        taskIds.isNotEmpty()
+                    ) {
+                        removedCount =
+                            NativeRuntime.clearFinishedTasks()
+                    }
+                } catch (e: Exception) {
+                    error = error ?:
+                        "Erro na limpeza: ${e.message}"
+                } catch (e: LinkageError) {
+                    error = error ?: "Erro JNI na limpeza."
+                }
+            }
+
+            val approved =
+                error == null &&
+                workerIds.size == 2 &&
+                workerIds.distinct().size == 2 &&
+                stoppedCount == 2 &&
+                taskIds.size == limits.size &&
+                taskIds.distinct().size == limits.size &&
+                states.all {
+                    it == NativeRuntime.TASK_COMPLETED
+                } &&
+                results.indices.all {
+                    results[it] == expected[it]
+                }
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DA FILA DE TAREFAS")
+                appendLine("==============================")
+                appendLine()
+
+                appendLine("THREADS")
+                appendLine("------------------------------")
+                appendLine("Threads criadas: ${workerIds.size}")
+                appendLine("IDs: ${workerIds.joinToString()}")
+                appendLine("Threads encerradas: $stoppedCount")
+                appendLine()
+
+                appendLine("TAREFAS")
+                appendLine("------------------------------")
+                appendLine("Tarefas enviadas: ${taskIds.size}")
+                appendLine()
+
+                for (i in limits.indices) {
+                    appendLine("TAREFA ${i + 1}")
+
+                    if (i >= taskIds.size) {
+                        appendLine("Estado: NÃO ENVIADA")
+                        appendLine()
+                        continue
+                    }
+
+                    val stateName = when (states[i]) {
+                        NativeRuntime.TASK_PENDING -> "PENDENTE"
+                        NativeRuntime.TASK_RUNNING -> "EXECUTANDO"
+                        NativeRuntime.TASK_COMPLETED -> "CONCLUÍDA"
+                        NativeRuntime.TASK_CANCELLED -> "CANCELADA"
+                        else -> "NÃO ENCONTRADA"
+                    }
+
+                    appendLine("ID: ${taskIds[i]}")
+                    appendLine("Limite: ${limits[i]}")
+                    appendLine("Estado: $stateName")
+                    appendLine("Esperado: ${expected[i]}")
+
+                    appendLine(
+                        "Resultado: " +
+                        if (results[i] >= 0L) {
+                            results[i].toString()
+                        } else {
+                            "Indisponível"
+                        }
+                    )
+
+                    appendLine(
+                        "Validação: " +
+                        if (results[i] == expected[i]) {
+                            "OK"
+                        } else {
+                            "FALHOU"
+                        }
+                    )
+
+                    appendLine()
+                }
+
+                appendLine("LIMPEZA")
+                appendLine("------------------------------")
+                appendLine(
+                    "Tarefas finalizadas removidas: $removedCount"
+                )
+                appendLine("Tempo de espera: $elapsedMs ms")
+
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("------------------------------")
+                    appendLine(error)
+                }
+
+                appendLine()
+                appendLine("==============================")
+                appendLine(
+                    "RESULTADO: " +
+                    if (approved) "APROVADO" else "REPROVADO"
+                )
+                appendLine("==============================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = if (approved) {
+                        "Fila de tarefas aprovada"
+                    } else {
+                        "Resultado da fila de tarefas"
                     },
                     report = report,
                     allowFolderChange = false
