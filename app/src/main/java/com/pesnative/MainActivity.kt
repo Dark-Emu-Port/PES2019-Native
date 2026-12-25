@@ -341,6 +341,10 @@ class MainActivity : Activity() {
             testPeImageMapping()
         }
 
+        button("Comparar conteúdo das seções PE") {
+            testPeSectionContentComparison()
+        }
+
         button("Comparar cabeçalhos PE") {
             testPeHeaderComparison()
         }
@@ -5710,6 +5714,30 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (finishLoading()) showReport(
                     if (result.first) "Mapeamento PE aprovado" else "Resultado do mapeamento PE",
+                    result.second, false
+                )
+            }
+        }.start()
+    }
+
+    private fun testPeSectionContentComparison() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Comparação de seções PE", "Comparando os dados dos dois executáveis.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeSectionContentComparisonTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro na comparação: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Comparação de seções PE" else "Erro na comparação PE",
                     result.second, false
                 )
             }
