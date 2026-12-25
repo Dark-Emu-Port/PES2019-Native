@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             confirmNativeMemoryTotalLimitTest()
         }
 
-        button("Teste de estresse prolongado da memória (8 workers / 40.000 ciclos)") {
+        button("Teste de concorrência JNI real (8 workers / 800 operações)") {
             testNativeMemoryConcurrency()
         }
 
