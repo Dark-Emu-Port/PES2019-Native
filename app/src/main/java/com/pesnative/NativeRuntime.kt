@@ -25,8 +25,7 @@ object NativeRuntime {
     private var state = RuntimeState.NOT_LOADED
 
     @Volatile
-    private var message =
-        "Biblioteca nativa ainda não carregada."
+    private var message = "Biblioteca nativa ainda não carregada."
 
     private var workerId = -1
 
@@ -53,18 +52,18 @@ object NativeRuntime {
 
         try {
             System.loadLibrary(LIBRARY_NAME)
+
             state = RuntimeState.LOADED
-            message =
-                "Biblioteca nativa carregada e JNI funcionando."
+            message = "Biblioteca nativa carregada e JNI funcionando."
+
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
-            message =
-                "Erro ao carregar biblioteca nativa: " +
+            message = "Erro ao carregar biblioteca nativa: " +
                     (e.message ?: "Erro desconhecido")
+
         } catch (e: SecurityException) {
             state = RuntimeState.ERROR
-            message =
-                "Acesso à biblioteca nativa negado: " +
+            message = "Acesso à biblioteca nativa negado: " +
                     (e.message ?: "Erro desconhecido")
         }
 
@@ -75,8 +74,7 @@ object NativeRuntime {
         return RuntimeInfo(
             state = state,
             libraryName = LIBRARY_NAME,
-            architecture =
-                System.getProperty("os.arch") ?: "Desconhecida",
+            architecture = System.getProperty("os.arch") ?: "Desconhecida",
             message = message
         )
     }
@@ -99,7 +97,7 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // DIAGNÓSTICO
+    // DIAGNÓSTICO NATIVO
     // ==========================================
 
     private external fun nativeGetInfo(): String
@@ -107,11 +105,11 @@ object NativeRuntime {
     private external fun nativeTestMemory(): Boolean
 
     fun getNativeInfo(): String {
-        if (!isLoaded()) {
-            return "Biblioteca nativa não carregada."
+        return if (isLoaded()) {
+            nativeGetInfo()
+        } else {
+            "Biblioteca nativa não carregada."
         }
-
-        return nativeGetInfo()
     }
 
     fun testMemory(): Boolean {
@@ -119,7 +117,7 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // MEMÓRIA NATIVA
+    // GERENCIADOR DE MEMÓRIA
     // ==========================================
 
     private external fun nativeAllocate(size: Long): Long
@@ -133,7 +131,7 @@ object NativeRuntime {
     private external fun nativeFreeAll(): Int
 
     fun allocate(size: Long): Long {
-        return if (isLoaded()) {
+        return if (isLoaded() && size > 0L) {
             nativeAllocate(size)
         } else {
             0L
@@ -141,7 +139,9 @@ object NativeRuntime {
     }
 
     fun free(address: Long): Boolean {
-        return isLoaded() && nativeFree(address)
+        return isLoaded() &&
+                address != 0L &&
+                nativeFree(address)
     }
 
     fun getAllocatedBytes(): Long {
@@ -169,7 +169,53 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // THREADS NATIVAS
+    // INTEGRIDADE DOS BLOCOS DE MEMÓRIA
+    // ==========================================
+
+    private external fun nativeFillMemoryPattern(
+        address: Long,
+        size: Long,
+        seed: Int
+    ): Boolean
+
+    private external fun nativeVerifyMemoryPattern(
+        address: Long,
+        size: Long,
+        seed: Int
+    ): Boolean
+
+    /**
+     * Grava um padrão determinístico em um bloco
+     * de memória nativa previamente alocado.
+     */
+    fun fillMemoryPattern(
+        address: Long,
+        size: Long,
+        seed: Int
+    ): Boolean {
+        return isLoaded() &&
+                address != 0L &&
+                size > 0L &&
+                nativeFillMemoryPattern(address, size, seed)
+    }
+
+    /**
+     * Verifica se o padrão gravado no bloco
+     * de memória continua íntegro.
+     */
+    fun verifyMemoryPattern(
+        address: Long,
+        size: Long,
+        seed: Int
+    ): Boolean {
+        return isLoaded() &&
+                address != 0L &&
+                size > 0L &&
+                nativeVerifyMemoryPattern(address, size, seed)
+    }
+
+    // ==========================================
+    // GERENCIAMENTO DE THREADS NATIVAS
     // ==========================================
 
     private external fun nativeCreateThread(): Int
@@ -196,18 +242,13 @@ object NativeRuntime {
 
     fun stopNativeThread(id: Int): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativeStopThread(id)
+                id > 0 &&
+                nativeStopThread(id)
     }
-
-    // A chamada aguarda o encerramento das threads.
-    // Execute fora da thread principal do Android.
 
     @Synchronized
     fun stopAllNativeThreads(): Boolean {
-        if (!isLoaded()) {
-            return false
-        }
+        if (!isLoaded()) return false
 
         val stopped = nativeStopAllThreads()
 
@@ -220,8 +261,8 @@ object NativeRuntime {
 
     fun isNativeThreadRunning(id: Int): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativeIsThreadRunning(id)
+                id > 0 &&
+                nativeIsThreadRunning(id)
     }
 
     fun getNativeThreadIterations(id: Int): Long {
@@ -249,14 +290,12 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // COMPATIBILIDADE COM WORKER ANTERIOR
+    // WORKER NATIVO
     // ==========================================
 
     @Synchronized
     fun startWorker(): Boolean {
-        if (!isLoaded()) {
-            return false
-        }
+        if (!isLoaded()) return false
 
         if (workerId > 0 && isNativeThreadRunning(workerId)) {
             return true
@@ -285,35 +324,35 @@ object NativeRuntime {
     @Synchronized
     fun isWorkerRunning(): Boolean {
         return workerId > 0 &&
-            isNativeThreadRunning(workerId)
+                isNativeThreadRunning(workerId)
     }
 
     @Synchronized
     fun getWorkerIterations(): Long {
-        return getNativeThreadIterations(workerId)
+        return if (workerId > 0) {
+            getNativeThreadIterations(workerId)
+        } else {
+            0L
+        }
     }
 
     // ==========================================
-    // TAREFAS INDIVIDUAIS
+    // TAREFAS INDIVIDUAIS DE SOMA
     // ==========================================
 
-    private external fun nativeRequestSumTask(
-        id: Int
-    ): Boolean
+    private external fun nativeRequestSumTask(id: Int): Boolean
 
     private external fun nativeRequestSumTaskWithLimit(
         id: Int,
         limit: Long
     ): Boolean
 
-    private external fun nativeGetSumTaskResult(
-        id: Int
-    ): Long
+    private external fun nativeGetSumTaskResult(id: Int): Long
 
     fun requestSumTask(id: Int): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativeRequestSumTask(id)
+                id > 0 &&
+                nativeRequestSumTask(id)
     }
 
     fun requestSumTaskWithLimit(
@@ -321,8 +360,9 @@ object NativeRuntime {
         limit: Long
     ): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativeRequestSumTaskWithLimit(id, limit)
+                id > 0 &&
+                limit > 0L &&
+                nativeRequestSumTaskWithLimit(id, limit)
     }
 
     fun getSumTaskResult(id: Int): Long {
@@ -337,17 +377,11 @@ object NativeRuntime {
     // FILA DE TAREFAS NATIVAS
     // ==========================================
 
-    private external fun nativeEnqueueSumTask(
-        limit: Long
-    ): Int
+    private external fun nativeEnqueueSumTask(limit: Long): Int
 
-    private external fun nativeGetTaskState(
-        id: Int
-    ): Int
+    private external fun nativeGetTaskState(id: Int): Int
 
-    private external fun nativeGetTaskResult(
-        id: Int
-    ): Long
+    private external fun nativeGetTaskResult(id: Int): Long
 
     private external fun nativeGetTaskCount(): Int
 
@@ -356,7 +390,7 @@ object NativeRuntime {
     private external fun nativeClearFinishedTasks(): Int
 
     fun enqueueSumTask(limit: Long): Int {
-        return if (isLoaded()) {
+        return if (isLoaded() && limit > 0L) {
             nativeEnqueueSumTask(limit)
         } else {
             -1
@@ -415,31 +449,25 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // PAUSA E RETOMADA DE TAREFAS
+    // PAUSAR E RETOMAR TAREFAS
     // ==========================================
 
-    private external fun nativePauseTask(
-        id: Int
-    ): Boolean
+    private external fun nativePauseTask(id: Int): Boolean
 
-    private external fun nativeResumeTask(
-        id: Int
-    ): Boolean
+    private external fun nativeResumeTask(id: Int): Boolean
 
-    private external fun nativeGetTaskProgress(
-        id: Int
-    ): Long
+    private external fun nativeGetTaskProgress(id: Int): Long
 
     fun pauseTask(id: Int): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativePauseTask(id)
+                id > 0 &&
+                nativePauseTask(id)
     }
 
     fun resumeTask(id: Int): Boolean {
         return isLoaded() &&
-            id > 0 &&
-            nativeResumeTask(id)
+                id > 0 &&
+                nativeResumeTask(id)
     }
 
     fun getTaskProgress(id: Int): Long {
