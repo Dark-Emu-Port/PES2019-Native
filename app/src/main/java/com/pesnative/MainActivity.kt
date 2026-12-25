@@ -341,6 +341,10 @@ class MainActivity : Activity() {
             testPeImageMapping()
         }
 
+        button("Ler textos próximos às diferenças .idata") {
+            testPeIdataTextContext()
+        }
+
         button("Detalhar diferenças da seção .idata") {
             testPeIdataDifferences()
         }
@@ -5718,6 +5722,30 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (finishLoading()) showReport(
                     if (result.first) "Mapeamento PE aprovado" else "Resultado do mapeamento PE",
+                    result.second, false
+                )
+            }
+        }.start()
+    }
+
+    private fun testPeIdataTextContext() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading("Textos .idata", "Lendo os trechos próximos às diferenças.")
+        val ctx = applicationContext
+        Thread {
+            val result = try {
+                PeIdataTextContextTest.run(ctx, uri)
+            } catch (e: Exception) {
+                false to ("Erro na leitura: " + (e.message ?: "desconhecido"))
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(
+                    if (result.first) "Textos .idata" else "Erro na leitura .idata",
                     result.second, false
                 )
             }
