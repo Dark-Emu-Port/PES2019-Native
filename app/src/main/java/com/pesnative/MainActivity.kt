@@ -260,6 +260,10 @@ class MainActivity : Activity() {
             showNativeMemoryManager()
         }
 
+        button("Teste de estresse da memória nativa (20 ciclos)") {
+            testNativeMemoryStress()
+        }
+
         button("Gerenciador de Threads Nativas") {
             showNativeThreadManager()
         }
@@ -579,6 +583,289 @@ class MainActivity : Activity() {
 
         refreshInformation()
         dialog.show()
+    }
+
+    // ==========================================
+    // TESTE DE ESTRESSE PROLONGADO DA MEMÓRIA NATIVA
+    // ==========================================
+
+    private fun testNativeMemoryStress() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de estresse da memória nativa",
+            "Executando 20 ciclos de alocação e liberação.\n\n" +
+            "Cada ciclo aloca 16 blocos de 1 MB, libera quatro individualmente " +
+            "e libera os restantes em conjunto. O pico controlado é de 16 MB."
+        )
+
+        Thread {
+            data class CycleResult(
+                val cycle: Int,
+                val allocated: Int,
+                val individuallyFreed: Int,
+                val bulkFreed: Int,
+                val peakBytes: Long,
+                val elapsedMs: Long
+            )
+
+            val cyclesTarget = 20
+            val allocationsPerCycle = 16
+            val individualFrees = 4
+            val blockSize = 1024L * 1024L
+            val expectedPeakBytes = allocationsPerCycle * blockSize
+            val maxBlockBytes = 64L * 1024L * 1024L
+            val results = mutableListOf<CycleResult>()
+
+            var error: String? = null
+            var ownsResources = false
+            var zeroRejected = false
+            var negativeRejected = false
+            var oversizedRejected = false
+            var invalidSizeChecksPassed = false
+            val testStartedAt = SystemClock.elapsedRealtime()
+
+            try {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                val initialInfo = NativeMemoryManager.getInfo()
+                if (initialInfo.allocatedBytes != 0L ||
+                    initialInfo.allocationCount != 0
+                ) {
+                    throw IllegalStateException(
+                        "O gerenciador já contém memória alocada. " +
+                        "Libere os blocos existentes antes de iniciar o teste."
+                    )
+                }
+
+                ownsResources = true
+
+                // Verifica rejeição de tamanhos inválidos sem reservar memória.
+                zeroRejected = NativeMemoryManager.allocate(0L) == 0L
+                negativeRejected = NativeMemoryManager.allocate(-1L) == 0L
+                oversizedRejected =
+                    NativeMemoryManager.allocate(maxBlockBytes + 1L) == 0L
+
+                val afterInvalidInfo = NativeMemoryManager.getInfo()
+                invalidSizeChecksPassed =
+                    zeroRejected && negativeRejected && oversizedRejected &&
+                    afterInvalidInfo.allocatedBytes == 0L &&
+                    afterInvalidInfo.allocationCount == 0
+
+                if (!invalidSizeChecksPassed) {
+                    throw IllegalStateException(
+                        "O gerenciador não rejeitou corretamente uma ou mais solicitações inválidas."
+                    )
+                }
+
+                for (cycle in 1..cyclesTarget) {
+                    if (destroyed) {
+                        throw IllegalStateException("Teste interrompido pelo encerramento da tela.")
+                    }
+
+                    val cycleStartedAt = SystemClock.elapsedRealtime()
+                    val addresses = mutableListOf<Long>()
+
+                    repeat(allocationsPerCycle) { index ->
+                        if (destroyed) throw IllegalStateException("Teste interrompido.")
+
+                        val address = NativeMemoryManager.allocate(blockSize)
+                        if (address == 0L) {
+                            throw IllegalStateException(
+                                "Falha ao alocar o bloco ${index + 1} no ciclo $cycle."
+                            )
+                        }
+                        addresses.add(address)
+                    }
+
+                    val peakInfo = NativeMemoryManager.getInfo()
+                    if (addresses.distinct().size != allocationsPerCycle ||
+                        peakInfo.allocationCount != allocationsPerCycle ||
+                        peakInfo.allocatedBytes != expectedPeakBytes
+                    ) {
+                        throw IllegalStateException(
+                            "Contadores incorretos após alocação no ciclo $cycle: " +
+                            "blocos=${peakInfo.allocationCount}, bytes=${peakInfo.allocatedBytes}."
+                        )
+                    }
+
+                    var individuallyFreed = 0
+                    repeat(individualFrees) {
+                        if (!NativeMemoryManager.freeLast()) {
+                            throw IllegalStateException(
+                                "Falha ao liberar bloco individual no ciclo $cycle."
+                            )
+                        }
+                        individuallyFreed++
+                    }
+
+                    val afterIndividualInfo = NativeMemoryManager.getInfo()
+                    val expectedAfterIndividual =
+                        (allocationsPerCycle - individualFrees) * blockSize
+
+                    if (afterIndividualInfo.allocationCount !=
+                            allocationsPerCycle - individualFrees ||
+                        afterIndividualInfo.allocatedBytes != expectedAfterIndividual
+                    ) {
+                        throw IllegalStateException(
+                            "Contadores incorretos após liberações individuais no ciclo $cycle."
+                        )
+                    }
+
+                    val bulkFreed = NativeMemoryManager.releaseAll()
+                    val finalInfo = NativeMemoryManager.getInfo()
+
+                    if (bulkFreed != allocationsPerCycle - individualFrees ||
+                        finalInfo.allocationCount != 0 ||
+                        finalInfo.allocatedBytes != 0L
+                    ) {
+                        throw IllegalStateException(
+                            "Limpeza incompleta no ciclo $cycle: liberados=$bulkFreed, " +
+                            "blocos restantes=${finalInfo.allocationCount}, " +
+                            "bytes restantes=${finalInfo.allocatedBytes}."
+                        )
+                    }
+
+                    results.add(
+                        CycleResult(
+                            cycle = cycle,
+                            allocated = addresses.size,
+                            individuallyFreed = individuallyFreed,
+                            bulkFreed = bulkFreed,
+                            peakBytes = peakInfo.allocatedBytes,
+                            elapsedMs = SystemClock.elapsedRealtime() - cycleStartedAt
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha JNI: ${e.message}"
+            } finally {
+                if (ownsResources) {
+                    try {
+                        NativeMemoryManager.releaseAll()
+                    } catch (e: Exception) {
+                        error = error ?: "Falha na limpeza final: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?: "Falha JNI na limpeza final: ${e.message}"
+                    }
+                }
+            }
+
+            var finalBytes = -1L
+            var finalCount = -1
+            try {
+                val finalInfo = NativeMemoryManager.getInfo()
+                finalBytes = finalInfo.allocatedBytes
+                finalCount = finalInfo.allocationCount
+            } catch (e: Exception) {
+                error = error ?: "Não foi possível consultar o estado final da memória: ${e.message}"
+            } catch (e: LinkageError) {
+                error = error ?: "Falha JNI ao consultar o estado final: ${e.message}"
+            }
+
+            val totalElapsed = SystemClock.elapsedRealtime() - testStartedAt
+            val times = results.map { it.elapsedMs }
+            val averageMs = if (times.isNotEmpty()) times.average() else 0.0
+            val minMs = times.minOrNull() ?: 0L
+            val maxMs = times.maxOrNull() ?: 0L
+            val totalAllocated = results.sumOf { it.allocated }
+            val totalIndividualFrees = results.sumOf { it.individuallyFreed }
+            val totalBulkFrees = results.sumOf { it.bulkFreed }
+
+            val allCyclesValid = results.size == cyclesTarget && results.all {
+                it.allocated == allocationsPerCycle &&
+                it.individuallyFreed == individualFrees &&
+                it.bulkFreed == allocationsPerCycle - individualFrees &&
+                it.peakBytes == expectedPeakBytes &&
+                it.elapsedMs > 0L
+            }
+            val approved = error == null && invalidSizeChecksPassed &&
+                allCyclesValid && finalBytes == 0L && finalCount == 0
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE ESTRESSE DA MEMÓRIA NATIVA")
+                appendLine("========================================")
+                appendLine()
+                appendLine("CONFIGURAÇÃO")
+                appendLine("----------------------------------------")
+                appendLine("Ciclos solicitados: $cyclesTarget")
+                appendLine("Ciclos concluídos: ${results.size} / $cyclesTarget")
+                appendLine("Blocos por ciclo: $allocationsPerCycle")
+                appendLine("Tamanho por bloco: 1 MB")
+                appendLine("Pico controlado por ciclo: 16 MB")
+                appendLine("Limite configurado por bloco: 64 MB")
+                appendLine("Limite total configurado: 128 MB")
+                appendLine()
+                appendLine("VALIDAÇÃO DE ENTRADAS INVÁLIDAS")
+                appendLine("----------------------------------------")
+                appendLine("Tamanho zero rejeitado: ${if (zeroRejected) "SIM" else "NÃO"}")
+                appendLine("Tamanho negativo rejeitado: ${if (negativeRejected) "SIM" else "NÃO"}")
+                appendLine("Bloco acima de 64 MB rejeitado: ${if (oversizedRejected) "SIM" else "NÃO"}")
+                appendLine("Observação: os limites totais de 128 MB não foram saturados para evitar pressão excessiva de memória no aparelho.")
+                appendLine()
+                appendLine("RESULTADOS POR CICLO")
+                appendLine("----------------------------------------")
+                if (results.isEmpty()) appendLine("Nenhum ciclo concluído.")
+                for (result in results) {
+                    appendLine(
+                        "Ciclo ${result.cycle}: ${result.elapsedMs} ms | " +
+                        "alocados ${result.allocated}/$allocationsPerCycle | " +
+                        "liberados individualmente ${result.individuallyFreed} | " +
+                        "liberados em lote ${result.bulkFreed} | " +
+                        "pico ${result.peakBytes / (1024L * 1024L)} MB"
+                    )
+                }
+                appendLine()
+                appendLine("RESUMO")
+                appendLine("----------------------------------------")
+                appendLine("Tempo médio por ciclo: ${String.format(Locale.US, "%.1f", averageMs)} ms")
+                appendLine("Menor tempo: $minMs ms")
+                appendLine("Maior tempo: $maxMs ms")
+                appendLine("Tempo total: ${totalElapsed} ms")
+                appendLine("Alocações concluídas: $totalAllocated / ${cyclesTarget * allocationsPerCycle}")
+                appendLine("Liberações individuais: $totalIndividualFrees")
+                appendLine("Liberações em lote: $totalBulkFrees")
+                appendLine("Bytes finais alocados: $finalBytes")
+                appendLine("Blocos finais ativos: $finalCount")
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("----------------------------------------")
+                    appendLine(error)
+                }
+                appendLine()
+                appendLine("OBSERVAÇÕES")
+                appendLine("----------------------------------------")
+                appendLine(
+                    "O teste repete alocações de 1 MB, libera blocos individualmente e depois em lote, " +
+                    "conferindo os contadores nativos após cada etapa."
+                )
+                appendLine(
+                    "O pico foi limitado a 16 MB por ciclo. O teste não mede fragmentação do heap, " +
+                    "RSS do processo ou vazamentos fora do registro controlado pelo gerenciador."
+                )
+                appendLine()
+                appendLine("========================================")
+                appendLine("RESULTADO: ${if (approved) "APROVADO" else "REPROVADO"}")
+                appendLine("========================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    if (approved) "Estresse de memória aprovado"
+                    else "Resultado do teste de memória",
+                    report,
+                    false
+                )
+            }
+        }.start()
     }
 
     // ==========================================
