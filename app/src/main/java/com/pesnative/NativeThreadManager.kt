@@ -20,9 +20,9 @@ object NativeThreadManager {
     @Synchronized
     fun create(): Int {
         if (!NativeRuntime.isLoaded()) return -1
+        if (getActiveCount() >= MAX_THREADS) return -1
 
         return try {
-            if (getActiveCount() >= MAX_THREADS) return -1
             NativeRuntime.createNativeThread()
         } catch (e: Exception) {
             -1
@@ -101,7 +101,6 @@ object NativeThreadManager {
 
         return try {
             val running = isRunning(id)
-            val iterations = getIterations(id)
 
             ThreadInfo(
                 id = id,
@@ -110,7 +109,7 @@ object NativeThreadManager {
                 } else {
                     ThreadState.STOPPED
                 },
-                iterations = iterations,
+                iterations = getIterations(id),
                 message = if (running) {
                     "Thread nativa em execução."
                 } else {
@@ -127,7 +126,31 @@ object NativeThreadManager {
         }
     }
 
-    // Compatibilidade com a interface antiga.
+    // Compatibilidade com MainActivity antiga.
+
+    fun getInfo(): ThreadInfo {
+        if (!NativeRuntime.isLoaded()) {
+            return ThreadInfo(
+                0,
+                ThreadState.ERROR,
+                0L,
+                "Runtime nativo não carregado."
+            )
+        }
+
+        val count = getActiveCount()
+
+        return ThreadInfo(
+            id = 0,
+            state = if (count > 0) {
+                ThreadState.RUNNING
+            } else {
+                ThreadState.STOPPED
+            },
+            iterations = getTotalIterations(),
+            message = "$count thread(s) nativa(s) ativa(s)."
+        )
+    }
 
     @Synchronized
     fun start(): Boolean {
