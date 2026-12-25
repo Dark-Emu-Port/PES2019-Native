@@ -6157,65 +6157,62 @@ class MainActivity : Activity() {
 
     private fun showLibraryReport() {
         if (analyzing) return
-
         val uri = folderUri()
-
         if (uri == null || !hasFolderAccess()) {
             showFolderSetup()
             return
         }
 
+        val names = arrayOf("PES2019.exe", "PES2019_original.exe")
+        AlertDialog.Builder(this)
+            .setTitle("Selecionar executável")
+            .setItems(names) { _, index ->
+                analyzeLibrariesFor(names[index], uri)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun analyzeLibrariesFor(fileName: String, uri: Uri) {
+        if (analyzing || destroyed) return
         startLoading(
             "Analisando bibliotecas DLL",
-            "Lendo as importações de PES2019.exe.\n\n" +
-            "Identificando as DLLs na pasta do jogo e " +
-            "verificando suas arquiteturas.\n\n" +
-            "Aguarde a conclusão."
+            "Lendo as importações de $fileName.\\n\\n" +
+                "Identificando as DLLs na pasta do jogo.\\n\\n" +
+                "Aguarde a conclusão."
         )
-
         val appContext = applicationContext
-
         Thread {
             val result = try {
                 val analysis = PeAnalyzer.analyzeGame(
                     context = appContext,
                     treeUri = uri,
-                    fileName = "PES2019.exe"
+                    fileName = fileName
                 )
-
                 if (!analysis.success) {
                     GameLibraryInspector.InspectionResult(
-                        success = false,
-                        report = "Não foi possível analisar " +
-                            "PES2019.exe.\n\n" + analysis.report
+                        false, "Falha ao analisar $fileName.\\n\\n" + analysis.report
                     )
                 } else {
-                    val importedNames = analysis.imports.map {
-                        it.name
-                    }
-
                     GameLibraryInspector.inspect(
                         context = appContext,
                         treeUri = uri,
-                        importedNames = importedNames
+                        importedNames = analysis.imports.map { it.name },
+                        fileName = fileName
                     )
                 }
-
             } catch (e: Exception) {
                 GameLibraryInspector.InspectionResult(
-                    success = false,
-                    report = "Erro na análise de bibliotecas:\n" +
+                    false, "Erro na análise de $fileName: " +
                         (e.message ?: "Erro desconhecido.")
                 )
             }
-
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
-
                 showReport(
-                    if (result.success) "Relatório de bibliotecas DLL"
+                    if (result.success) "Bibliotecas DLL — $fileName"
                     else "Erro na análise de bibliotecas",
-                    result.report,
+                    "Executável selecionado: $fileName\\n\\n" + result.report,
                     false
                 )
             }
