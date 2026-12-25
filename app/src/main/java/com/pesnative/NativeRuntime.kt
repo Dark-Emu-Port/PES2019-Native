@@ -2,6 +2,10 @@ package com.pesnative
 
 object NativeRuntime {
 
+    // ==========================================
+    // ESTADO DO RUNTIME
+    // ==========================================
+
     enum class RuntimeState {
         NOT_LOADED,
         LOADED,
@@ -17,93 +21,67 @@ object NativeRuntime {
 
     private const val LIBRARY_NAME = "pesnative"
 
-    private const val MAX_SUM_LIMIT = 100_000_000L
-
     @Volatile
     private var state = RuntimeState.NOT_LOADED
 
     @Volatile
-    private var errorMessage = ""
+    private var message =
+        "Biblioteca nativa ainda não carregada."
 
-    @Volatile
-    private var legacyWorkerId = -1
-
-    // ==========================================
-    // MÉTODOS NATIVOS DO RUNTIME
-    // ==========================================
-
-    private external fun nativeGetInfo(): String
-    private external fun nativeTestMemory(): Boolean
+    private var workerId = -1
 
     // ==========================================
-    // MÉTODOS NATIVOS DE MEMÓRIA
+    // ESTADOS DAS TAREFAS
     // ==========================================
 
-    private external fun nativeAllocate(size: Long): Long
-    private external fun nativeFree(address: Long): Boolean
-    private external fun nativeGetAllocatedBytes(): Long
-    private external fun nativeGetAllocationCount(): Int
-    private external fun nativeFreeAll(): Int
+    const val TASK_NOT_FOUND = -1
+    const val TASK_PENDING = 0
+    const val TASK_RUNNING = 1
+    const val TASK_COMPLETED = 2
+    const val TASK_CANCELLED = 3
 
     // ==========================================
-    // MÉTODOS NATIVOS DE MÚLTIPLAS THREADS
-    // ==========================================
-
-    private external fun nativeCreateThread(): Int
-    private external fun nativeStopThread(id: Int): Boolean
-    private external fun nativeStopAllThreads(): Boolean
-    private external fun nativeIsThreadRunning(id: Int): Boolean
-    private external fun nativeGetThreadIterations(id: Int): Long
-    private external fun nativeGetThreadCount(): Int
-    private external fun nativeGetTotalThreadIterations(): Long
-
-    // ==========================================
-    // MÉTODOS NATIVOS DE TAREFAS
-    // ==========================================
-
-    // Compatibilidade com o teste anterior.
-    private external fun nativeRequestSumTask(id: Int): Boolean
-
-    // Nova tarefa com limite individual.
-    private external fun nativeRequestSumTaskWithLimit(
-        id: Int,
-        limit: Long
-    ): Boolean
-
-    private external fun nativeGetSumTaskResult(id: Int): Long
-
-    // ==========================================
-    // INICIALIZAR BIBLIOTECA NATIVA
+    // INICIALIZAÇÃO DO RUNTIME
     // ==========================================
 
     @Synchronized
     fun initialize(): RuntimeInfo {
-        if (state == RuntimeState.LOADED) return getInfo()
 
-        return try {
+        if (state == RuntimeState.LOADED) {
+            return getInfo()
+        }
+
+        try {
+
             System.loadLibrary(LIBRARY_NAME)
-            nativeGetInfo()
 
             state = RuntimeState.LOADED
-            errorMessage = ""
 
-            getInfo()
+            message =
+                "Biblioteca nativa carregada e JNI funcionando."
+
         } catch (e: UnsatisfiedLinkError) {
+
             state = RuntimeState.ERROR
-            errorMessage = e.message ?: "Erro ao carregar biblioteca."
-            getInfo()
+
+            message =
+                "Erro ao carregar biblioteca nativa: " +
+                    (e.message ?: "Erro desconhecido")
+
         } catch (e: SecurityException) {
+
             state = RuntimeState.ERROR
-            errorMessage = e.message ?: "Permissão negada."
-            getInfo()
+
+            message =
+                "Acesso à biblioteca nativa negado: " +
+                    (e.message ?: "Erro desconhecido")
         }
+
+        return getInfo()
     }
 
-    // ==========================================
-    // INFORMAÇÕES DO RUNTIME
-    // ==========================================
-
     fun getInfo(): RuntimeInfo {
+
         val architecture =
             System.getProperty("os.arch") ?: "Desconhecida"
 
@@ -111,271 +89,424 @@ object NativeRuntime {
             state = state,
             libraryName = LIBRARY_NAME,
             architecture = architecture,
-            message = when (state) {
-                RuntimeState.NOT_LOADED ->
-                    "Biblioteca ainda não inicializada."
-
-                RuntimeState.LOADED ->
-                    "Biblioteca nativa carregada e JNI funcionando."
-
-                RuntimeState.ERROR ->
-                    errorMessage
-            }
+            message = message
         )
     }
 
-    fun getNativeInfo(): String {
-        if (!isLoaded()) return "Biblioteca nativa não carregada."
+    fun isLoaded(): Boolean {
+        return state == RuntimeState.LOADED
+    }
 
-        return try {
-            nativeGetInfo()
-        } catch (e: UnsatisfiedLinkError) {
-            "Erro na comunicação JNI: ${e.message}"
+    @Synchronized
+    fun resetStatus() {
+
+        if (isLoaded()) {
+            stopAllNativeThreads()
+            clearFinishedTasks()
+            freeAll()
         }
+
+        workerId = -1
+
+        state = RuntimeState.NOT_LOADED
+
+        message =
+            "Biblioteca nativa ainda não carregada."
+    }
+
+    // ==========================================
+    // DIAGNÓSTICO NATIVO
+    // ==========================================
+
+    private external fun nativeGetInfo(): String
+
+    private external fun nativeTestMemory(): Boolean
+
+    fun getNativeInfo(): String {
+
+        if (!isLoaded()) {
+            return "Biblioteca nativa não carregada."
+        }
+
+        return nativeGetInfo()
     }
 
     fun testMemory(): Boolean {
-        if (!isLoaded()) return false
 
-        return try {
-            nativeTestMemory()
-        } catch (e: UnsatisfiedLinkError) {
-            false
+        if (!isLoaded()) {
+            return false
         }
+
+        return nativeTestMemory()
     }
 
     // ==========================================
-    // GERENCIADOR DE MEMÓRIA
+    // GERENCIADOR DE MEMÓRIA NATIVA
     // ==========================================
 
-    fun allocate(size: Long): Long {
-        if (!isLoaded() || size <= 0L) return 0L
+    private external fun nativeAllocate(
+        size: Long
+    ): Long
 
-        return try {
-            nativeAllocate(size)
-        } catch (e: UnsatisfiedLinkError) {
-            0L
+    private external fun nativeFree(
+        address: Long
+    ): Boolean
+
+    private external fun nativeGetAllocatedBytes(): Long
+
+    private external fun nativeGetAllocationCount(): Int
+
+    private external fun nativeFreeAll(): Int
+
+    fun allocate(size: Long): Long {
+
+        if (!isLoaded()) {
+            return 0L
         }
+
+        return nativeAllocate(size)
     }
 
     fun free(address: Long): Boolean {
-        if (!isLoaded() || address == 0L) return false
 
-        return try {
-            nativeFree(address)
-        } catch (e: UnsatisfiedLinkError) {
-            false
+        if (!isLoaded()) {
+            return false
         }
+
+        return nativeFree(address)
     }
 
     fun getAllocatedBytes(): Long {
-        if (!isLoaded()) return 0L
 
-        return try {
-            nativeGetAllocatedBytes()
-        } catch (e: UnsatisfiedLinkError) {
-            0L
+        if (!isLoaded()) {
+            return 0L
         }
+
+        return nativeGetAllocatedBytes()
     }
 
     fun getAllocationCount(): Int {
-        if (!isLoaded()) return 0
 
-        return try {
-            nativeGetAllocationCount()
-        } catch (e: UnsatisfiedLinkError) {
-            0
+        if (!isLoaded()) {
+            return 0
         }
+
+        return nativeGetAllocationCount()
     }
 
     fun freeAll(): Int {
-        if (!isLoaded()) return 0
 
-        return try {
-            nativeFreeAll()
-        } catch (e: UnsatisfiedLinkError) {
-            0
+        if (!isLoaded()) {
+            return 0
         }
+
+        return nativeFreeAll()
     }
 
     // ==========================================
-    // GERENCIADOR DE MÚLTIPLAS THREADS
+    // GERENCIADOR DE THREADS NATIVAS
     // ==========================================
 
-    fun createNativeThread(): Int {
-        if (!isLoaded()) return -1
+    private external fun nativeCreateThread(): Int
 
-        return try {
-            nativeCreateThread()
-        } catch (e: UnsatisfiedLinkError) {
-            -1
+    private external fun nativeStopThread(
+        id: Int
+    ): Boolean
+
+    private external fun nativeStopAllThreads(): Boolean
+
+    private external fun nativeIsThreadRunning(
+        id: Int
+    ): Boolean
+
+    private external fun nativeGetThreadIterations(
+        id: Int
+    ): Long
+
+    private external fun nativeGetThreadCount(): Int
+
+    private external fun nativeGetTotalThreadIterations(): Long
+
+    fun createNativeThread(): Int {
+
+        if (!isLoaded()) {
+            return -1
         }
+
+        return nativeCreateThread()
     }
 
     fun stopNativeThread(id: Int): Boolean {
-        if (!isLoaded() || id <= 0) return false
 
-        return try {
-            nativeStopThread(id)
-        } catch (e: UnsatisfiedLinkError) {
-            false
+        if (!isLoaded() || id <= 0) {
+            return false
         }
+
+        return nativeStopThread(id)
     }
 
+    @Synchronized
     fun stopAllNativeThreads(): Boolean {
-        if (!isLoaded()) return false
 
-        return try {
-            nativeStopAllThreads()
-        } catch (e: UnsatisfiedLinkError) {
-            false
+        if (!isLoaded()) {
+            return false
         }
-    }
 
-    fun isNativeThreadRunning(id: Int): Boolean {
-        if (!isLoaded() || id <= 0) return false
-
-        return try {
-            nativeIsThreadRunning(id)
-        } catch (e: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
-    fun getNativeThreadIterations(id: Int): Long {
-        if (!isLoaded() || id <= 0) return 0L
-
-        return try {
-            nativeGetThreadIterations(id)
-        } catch (e: UnsatisfiedLinkError) {
-            0L
-        }
-    }
-
-    fun getNativeThreadCount(): Int {
-        if (!isLoaded()) return 0
-
-        return try {
-            nativeGetThreadCount()
-        } catch (e: UnsatisfiedLinkError) {
-            0
-        }
-    }
-
-    fun getTotalNativeThreadIterations(): Long {
-        if (!isLoaded()) return 0L
-
-        return try {
-            nativeGetTotalThreadIterations()
-        } catch (e: UnsatisfiedLinkError) {
-            0L
-        }
-    }
-
-    // ==========================================
-    // TAREFA DE SOMA PADRÃO
-    // ==========================================
-
-    fun requestSumTask(id: Int): Boolean {
-        if (!isLoaded() || id <= 0) return false
-
-        return try {
-            nativeRequestSumTask(id)
-        } catch (e: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
-    // ==========================================
-    // TAREFA DE SOMA COM LIMITE INDIVIDUAL
-    // ==========================================
-
-    fun requestSumTaskWithLimit(
-        id: Int,
-        limit: Long
-    ): Boolean {
-        if (!isLoaded() || id <= 0) return false
-        if (limit <= 0L || limit > MAX_SUM_LIMIT) return false
-
-        return try {
-            nativeRequestSumTaskWithLimit(id, limit)
-        } catch (e: UnsatisfiedLinkError) {
-            false
-        }
-    }
-
-    // ==========================================
-    // CONSULTAR RESULTADO DA SOMA
-    // ==========================================
-
-    // -1: resultado ainda não disponível.
-    // -2: ID inválido, thread inexistente ou erro JNI.
-    // >= 0: resultado calculado.
-
-    fun getSumTaskResult(id: Int): Long {
-        if (!isLoaded() || id <= 0) return -2L
-
-        return try {
-            nativeGetSumTaskResult(id)
-        } catch (e: UnsatisfiedLinkError) {
-            -2L
-        }
-    }
-
-    // ==========================================
-    // COMPATIBILIDADE COM O GERENCIADOR ANTIGO
-    // ==========================================
-
-    @Synchronized
-    fun startWorker(): Boolean {
-        if (!isLoaded() || legacyWorkerId > 0) return false
-
-        val id = createNativeThread()
-
-        if (id <= 0) return false
-
-        legacyWorkerId = id
-        return true
-    }
-
-    @Synchronized
-    fun stopWorker(): Boolean {
-        if (!isLoaded()) return false
-
-        val id = legacyWorkerId
-
-        if (id <= 0) return true
-
-        val stopped = stopNativeThread(id)
+        val stopped = nativeStopAllThreads()
 
         if (stopped) {
-            legacyWorkerId = -1
+            workerId = -1
         }
 
         return stopped
     }
 
-    fun isWorkerRunning(): Boolean {
-        val id = legacyWorkerId
-        return id > 0 && isNativeThreadRunning(id)
+    fun isNativeThreadRunning(id: Int): Boolean {
+
+        if (!isLoaded() || id <= 0) {
+            return false
+        }
+
+        return nativeIsThreadRunning(id)
     }
 
-    fun getWorkerIterations(): Long {
-        val id = legacyWorkerId
-        return if (id > 0) getNativeThreadIterations(id) else 0L
+    fun getNativeThreadIterations(id: Int): Long {
+
+        if (!isLoaded() || id <= 0) {
+            return 0L
+        }
+
+        return nativeGetThreadIterations(id)
+    }
+
+    fun getNativeThreadCount(): Int {
+
+        if (!isLoaded()) {
+            return 0
+        }
+
+        return nativeGetThreadCount()
+    }
+
+    fun getTotalNativeThreadIterations(): Long {
+
+        if (!isLoaded()) {
+            return 0L
+        }
+
+        return nativeGetTotalThreadIterations()
     }
 
     // ==========================================
-    // ESTADO DO RUNTIME
+    // COMPATIBILIDADE COM WORKER ANTERIOR
     // ==========================================
-
-    fun isLoaded(): Boolean =
-        state == RuntimeState.LOADED
 
     @Synchronized
-    fun resetStatus() {
-        state = RuntimeState.NOT_LOADED
-        errorMessage = ""
-        legacyWorkerId = -1
+    fun startWorker(): Boolean {
+
+        if (!isLoaded()) {
+            return false
+        }
+
+        if (workerId > 0 &&
+            isNativeThreadRunning(workerId)) {
+            return true
+        }
+
+        workerId = createNativeThread()
+
+        return workerId > 0
+    }
+
+    @Synchronized
+    fun stopWorker(): Boolean {
+
+        if (!isLoaded() || workerId <= 0) {
+            return false
+        }
+
+        val stopped = stopNativeThread(workerId)
+
+        if (stopped) {
+            workerId = -1
+        }
+
+        return stopped
+    }
+
+    @Synchronized
+    fun isWorkerRunning(): Boolean {
+
+        return workerId > 0 &&
+            isNativeThreadRunning(workerId)
+    }
+
+    @Synchronized
+    fun getWorkerIterations(): Long {
+
+        if (workerId <= 0) {
+            return 0L
+        }
+
+        return getNativeThreadIterations(workerId)
+    }
+
+    // ==========================================
+    // TAREFAS INDIVIDUAIS DE SOMA
+    // ==========================================
+
+    private external fun nativeRequestSumTask(
+        id: Int
+    ): Boolean
+
+    private external fun nativeRequestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean
+
+    private external fun nativeGetSumTaskResult(
+        id: Int
+    ): Long
+
+    fun requestSumTask(id: Int): Boolean {
+
+        if (!isLoaded() || id <= 0) {
+            return false
+        }
+
+        return nativeRequestSumTask(id)
+    }
+
+    fun requestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean {
+
+        if (!isLoaded() || id <= 0) {
+            return false
+        }
+
+        return nativeRequestSumTaskWithLimit(id, limit)
+    }
+
+    fun getSumTaskResult(id: Int): Long {
+
+        if (!isLoaded() || id <= 0) {
+            return -2L
+        }
+
+        return nativeGetSumTaskResult(id)
+    }
+
+    // ==========================================
+    // NOVO: FILA DE TAREFAS NATIVAS
+    // ==========================================
+
+    private external fun nativeEnqueueSumTask(
+        limit: Long
+    ): Int
+
+    private external fun nativeGetTaskState(
+        id: Int
+    ): Int
+
+    private external fun nativeGetTaskResult(
+        id: Int
+    ): Long
+
+    private external fun nativeGetTaskCount(): Int
+
+    private external fun nativeGetPendingTaskCount(): Int
+
+    private external fun nativeClearFinishedTasks(): Int
+
+    // ==========================================
+    // ADICIONAR TAREFA À FILA
+    // ==========================================
+
+    fun enqueueSumTask(limit: Long): Int {
+
+        if (!isLoaded()) {
+            return -1
+        }
+
+        return nativeEnqueueSumTask(limit)
+    }
+
+    // ==========================================
+    // CONSULTAR ESTADO DA TAREFA
+    // ==========================================
+
+    fun getTaskState(id: Int): Int {
+
+        if (!isLoaded() || id <= 0) {
+            return TASK_NOT_FOUND
+        }
+
+        return nativeGetTaskState(id)
+    }
+
+    fun getTaskStateName(id: Int): String {
+
+        return when (getTaskState(id)) {
+
+            TASK_PENDING -> "PENDENTE"
+
+            TASK_RUNNING -> "EXECUTANDO"
+
+            TASK_COMPLETED -> "CONCLUÍDA"
+
+            TASK_CANCELLED -> "CANCELADA"
+
+            else -> "NÃO ENCONTRADA"
+        }
+    }
+
+    // ==========================================
+    // CONSULTAR RESULTADO DA TAREFA
+    // ==========================================
+
+    fun getTaskResult(id: Int): Long {
+
+        if (!isLoaded() || id <= 0) {
+            return -2L
+        }
+
+        return nativeGetTaskResult(id)
+    }
+
+    // ==========================================
+    // CONTAGEM DE TAREFAS
+    // ==========================================
+
+    fun getTaskCount(): Int {
+
+        if (!isLoaded()) {
+            return 0
+        }
+
+        return nativeGetTaskCount()
+    }
+
+    fun getPendingTaskCount(): Int {
+
+        if (!isLoaded()) {
+            return 0
+        }
+
+        return nativeGetPendingTaskCount()
+    }
+
+    // ==========================================
+    // LIMPAR TAREFAS FINALIZADAS
+    // ==========================================
+
+    fun clearFinishedTasks(): Int {
+
+        if (!isLoaded()) {
+            return 0
+        }
+
+        return nativeClearFinishedTasks()
     }
 }
