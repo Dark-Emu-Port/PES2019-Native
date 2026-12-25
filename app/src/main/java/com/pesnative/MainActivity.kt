@@ -2211,6 +2211,7 @@ class MainActivity : Activity() {
                 if (observedRunning) {
     
                     shutdownRequested = true
+                    val shutdownStart = SystemClock.elapsedRealtime()
                     NativeRuntime.stopAllNativeThreads()
 
                     shutdownMs =
@@ -2588,6 +2589,7 @@ class MainActivity : Activity() {
                 }
 
                 shutdownRequested = true
+                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownSucceeded = NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
                     SystemClock.elapsedRealtime() - shutdownStart
@@ -3012,6 +3014,7 @@ class MainActivity : Activity() {
                     )
                 }
 
+                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownConfirmed = NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
                     SystemClock.elapsedRealtime() - shutdownStart
@@ -3432,7 +3435,8 @@ class MainActivity : Activity() {
                             )
                         }
 
-                                cycleShutdownConfirmed =
+                        val shutdownStart = SystemClock.elapsedRealtime()
+                        cycleShutdownConfirmed =
                             NativeRuntime.stopAllNativeThreads()
                         cycleShutdownMs =
                             SystemClock.elapsedRealtime() - shutdownStart
@@ -3833,6 +3837,7 @@ class MainActivity : Activity() {
                     )
                 }
 
+                val shutdownStart = SystemClock.elapsedRealtime()
                 shutdownConfirmed =
                     NativeRuntime.stopAllNativeThreads()
                 shutdownMs =
