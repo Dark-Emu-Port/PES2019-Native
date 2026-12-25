@@ -207,6 +207,71 @@ Java_com_pesnative_NativeRuntime_nativeFree(JNIEnv*, jobject, jlong address) {
     allocations.erase(it);
     return JNI_TRUE;
 }
+// JNI: preenchimento e verificacao de padrao na memoria nativa.
+// O mutex protege o mapa de alocacoes e impede que o gerenciador libere
+// um bloco enquanto estas funcoes estao lendo ou escrevendo nele.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeFillMemoryPattern(
+    JNIEnv*, jobject, jlong address, jlong requestedSize, jint seed) {
+
+    if (address == 0 || requestedSize <= 0) return JNI_FALSE;
+
+    void* memory = reinterpret_cast<void*>(
+        static_cast<intptr_t>(address)
+    );
+    const size_t size = static_cast<size_t>(requestedSize);
+
+    std::lock_guard<std::mutex> lock(allocationMutex);
+    auto it = allocations.find(memory);
+
+    if (it == allocations.end() || size > it->second) {
+        return JNI_FALSE;
+    }
+
+    auto* bytes = static_cast<uint8_t*>(memory);
+    const uint32_t base = static_cast<uint32_t>(seed);
+
+    for (size_t i = 0; i < size; ++i) {
+        bytes[i] = static_cast<uint8_t>(
+            (i * 31ULL + base * 17ULL + (i >> 3)) & 0xFFULL
+        );
+    }
+
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_pesnative_NativeRuntime_nativeVerifyMemoryPattern(
+    JNIEnv*, jobject, jlong address, jlong requestedSize, jint seed) {
+
+    if (address == 0 || requestedSize <= 0) return JNI_FALSE;
+
+    void* memory = reinterpret_cast<void*>(
+        static_cast<intptr_t>(address)
+    );
+    const size_t size = static_cast<size_t>(requestedSize);
+
+    std::lock_guard<std::mutex> lock(allocationMutex);
+    auto it = allocations.find(memory);
+
+    if (it == allocations.end() || size > it->second) {
+        return JNI_FALSE;
+    }
+
+    const auto* bytes = static_cast<const uint8_t*>(memory);
+    const uint32_t base = static_cast<uint32_t>(seed);
+
+    for (size_t i = 0; i < size; ++i) {
+        const uint8_t expected = static_cast<uint8_t>(
+            (i * 31ULL + base * 17ULL + (i >> 3)) & 0xFFULL
+        );
+
+        if (bytes[i] != expected) return JNI_FALSE;
+    }
+
+    return JNI_TRUE;
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_pesnative_NativeRuntime_nativeGetAllocatedBytes(JNIEnv*, jobject) {
     std::lock_guard<std::mutex> lock(allocationMutex);
