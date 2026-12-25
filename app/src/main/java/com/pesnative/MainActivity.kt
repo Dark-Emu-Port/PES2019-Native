@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             confirmNativeMemoryTotalLimitTest()
         }
 
-        button("Teste de concorrência JNI real (8 workers / 800 operações)") {
+        button("Teste de estresse JNI (8 workers / 8.000 operações)") {
             testNativeMemoryConcurrency()
         }
 
@@ -1463,7 +1463,7 @@ class MainActivity : Activity() {
         if (analyzing) return
 
         val workerCount = 8
-        val iterationsPerWorker = 100
+        val iterationsPerWorker = 1_000
         val blockSizes = longArrayOf(
             256L, 512L, 1_024L, 2_048L,
             4_096L, 8_192L, 16_384L, 32_768L
@@ -1471,9 +1471,9 @@ class MainActivity : Activity() {
         val expectedOperations = workerCount * iterationsPerWorker
 
         startLoading(
-            "Concorrência JNI real da memória",
+            "Estresse JNI da memória",
             "Inicializando libpesnative.so e executando 8 workers simultâneos. " +
-                "Cada worker fará 100 operações diretas de alocação, gravação, " +
+                "Cada worker fará 1.000 operações diretas de alocação, gravação, " +
                 "verificação e liberação JNI."
         )
 
@@ -1702,7 +1702,7 @@ class MainActivity : Activity() {
             val elapsed = SystemClock.elapsedRealtime() - startedAt
             val report = buildString {
                 appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE CONCORRÊNCIA JNI REAL DA MEMÓRIA")
+                appendLine("TESTE DE ESTRESSE JNI DA MEMÓRIA")
                 appendLine("================================================")
                 appendLine()
                 appendLine("CONFIGURAÇÃO")
