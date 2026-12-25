@@ -17,6 +17,8 @@ object NativeRuntime {
 
     private const val LIBRARY_NAME = "pesnative"
 
+    private const val MAX_SUM_LIMIT = 100_000_000L
+
     @Volatile
     private var state = RuntimeState.NOT_LOADED
 
@@ -56,10 +58,18 @@ object NativeRuntime {
     private external fun nativeGetTotalThreadIterations(): Long
 
     // ==========================================
-    // NOVO: MÉTODOS NATIVOS DE TAREFAS
+    // MÉTODOS NATIVOS DE TAREFAS
     // ==========================================
 
+    // Compatibilidade com o teste anterior.
     private external fun nativeRequestSumTask(id: Int): Boolean
+
+    // Nova tarefa com limite individual.
+    private external fun nativeRequestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean
+
     private external fun nativeGetSumTaskResult(id: Int): Long
 
     // ==========================================
@@ -263,7 +273,7 @@ object NativeRuntime {
     }
 
     // ==========================================
-    // NOVO: TAREFA NATIVA DE SOMA
+    // TAREFA DE SOMA PADRÃO
     // ==========================================
 
     fun requestSumTask(id: Int): Boolean {
@@ -275,6 +285,32 @@ object NativeRuntime {
             false
         }
     }
+
+    // ==========================================
+    // TAREFA DE SOMA COM LIMITE INDIVIDUAL
+    // ==========================================
+
+    fun requestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean {
+        if (!isLoaded() || id <= 0) return false
+        if (limit <= 0L || limit > MAX_SUM_LIMIT) return false
+
+        return try {
+            nativeRequestSumTaskWithLimit(id, limit)
+        } catch (e: UnsatisfiedLinkError) {
+            false
+        }
+    }
+
+    // ==========================================
+    // CONSULTAR RESULTADO DA SOMA
+    // ==========================================
+
+    // -1: resultado ainda não disponível.
+    // -2: ID inválido, thread inexistente ou erro JNI.
+    // >= 0: resultado calculado.
 
     fun getSumTaskResult(id: Int): Long {
         if (!isLoaded() || id <= 0) return -2L
