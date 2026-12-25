@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             confirmNativeMemoryTotalLimitTest()
         }
 
-        button("Teste de concorrência da memória nativa (8 workers)") {
+        button("Teste de estresse prolongado da memória (8 workers / 40.000 ciclos)") {
             testNativeMemoryConcurrency()
         }
 
@@ -1455,13 +1455,15 @@ class MainActivity : Activity() {
         if (analyzing) return
 
         val workerCount = 8
-        val iterationsPerWorker = 300
-        val blockBytes = 4L * 1024L
+        val iterationsPerWorker = 5_000
+        val blockSizes = longArrayOf(256L, 512L, 1_024L, 2_048L, 4_096L, 8_192L, 16_384L)
+        val minBlockBytes = blockSizes.minOrNull() ?: 256L
+        val maxBlockBytes = blockSizes.maxOrNull() ?: 16_384L
 
         startLoading(
-            "Concorrência da memória nativa",
-            "Iniciando 8 workers simultâneos. Cada worker fará 300 ciclos " +
-                "de alocação e liberação de 4 KB."
+            "Estresse prolongado da memória nativa",
+            "Iniciando 8 workers simultâneos. Cada worker fará 5.000 ciclos " +
+                "com alocações variáveis entre 256 bytes e 16 KB."
         )
 
         Thread {
@@ -1519,6 +1521,7 @@ class MainActivity : Activity() {
                             }
 
                             repeat(iterationsPerWorker) { iteration ->
+                                val blockBytes = blockSizes[(workerIndex + iteration) % blockSizes.size]
                                 val address = NativeMemoryManager.allocate(blockBytes)
                                 if (address == 0L) {
                                     allocationFailures.incrementAndGet()
@@ -1562,7 +1565,7 @@ class MainActivity : Activity() {
                 }
 
                 startGate.countDown()
-                timedOut = !done.await(90, TimeUnit.SECONDS)
+                timedOut = !done.await(180, TimeUnit.SECONDS)
                 completedWorkers = workerCount - done.count.toInt()
 
                 if (timedOut) {
@@ -1609,16 +1612,16 @@ class MainActivity : Activity() {
             val elapsed = SystemClock.elapsedRealtime() - startedAt
             val report = buildString {
                 appendLine("PES 2019 NATIVE")
-                appendLine("TESTE DE CONCORRÊNCIA DA MEMÓRIA NATIVA")
+                appendLine("TESTE DE ESTRESSE PROLONGADO DA MEMÓRIA NATIVA")
                 appendLine("================================================")
                 appendLine()
                 appendLine("CONFIGURAÇÃO")
                 appendLine("----------------------------------------")
                 appendLine("Workers solicitados: $workerCount")
                 appendLine("Ciclos por worker: $iterationsPerWorker")
-                appendLine("Tamanho por alocação: $blockBytes bytes")
+                appendLine("Tamanho variável por alocação: $minBlockBytes a $maxBlockBytes bytes")
                 appendLine("Operações esperadas: $expectedOperations alocações + $expectedOperations liberações")
-                appendLine("Pico teórico se todas as alocações coincidirem: ${workerCount * blockBytes} bytes")
+                appendLine("Pico teórico conservador (8 x 16 KB): ${workerCount * maxBlockBytes} bytes")
                 appendLine()
                 appendLine("RESULTADOS")
                 appendLine("----------------------------------------")
@@ -1630,7 +1633,7 @@ class MainActivity : Activity() {
                 appendLine("Falhas de alocação: ${allocationFailures.get()}")
                 appendLine("Falhas de liberação: ${freeFailures.get()}")
                 appendLine("Exceções registradas: ${exceptions.size}")
-                appendLine("Blocos restantes antes da limpeza: $cleanupCount")
+                appendLine("Blocos liberados na limpeza final: $cleanupCount")
                 appendLine("Memória final: $finalBytes bytes")
                 appendLine("Blocos finais: $finalBlocks")
                 appendLine("Tempo total: $elapsed ms")
@@ -1655,7 +1658,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(
-                    if (approved) "Concorrência da memória aprovada" else "Resultado do teste de concorrência",
+                    if (approved) "Estresse prolongado da memória aprovado" else "Resultado do estresse prolongado",
                     report,
                     false
                 )
