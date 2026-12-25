@@ -58,7 +58,6 @@ struct NativeTask {
     int id = 0;
     int64_t limit = 0;
     int64_t result = -1;
-
     TaskState state = TaskState::PENDING;
 };
 
@@ -81,7 +80,6 @@ static int nextTaskId = 1;
 
 // Deve ser chamada com taskMutex bloqueado.
 static int generateTaskId() {
-
     for (size_t attempt = 0;
          attempt <= MAX_TASKS;
          ++attempt) {
@@ -106,19 +104,16 @@ static int generateTaskId() {
 // ==========================================
 
 struct NativeWorker {
-
     int id = 0;
     std::thread thread;
 
     std::atomic<bool> running{false};
     std::atomic<bool> stopRequested{false};
-
     std::atomic<uint64_t> iterations{0};
 
     // Compatibilidade com os testes anteriores.
     std::atomic<bool> sumRequested{false};
     std::atomic<bool> sumStarted{false};
-
     std::atomic<int64_t> sumLimit{SUM_LIMIT};
     std::atomic<int64_t> sumResult{-1};
 };
@@ -133,7 +128,6 @@ static int nextNativeThreadId = 1;
 
 // Deve ser chamada com nativeWorkersMutex bloqueado.
 static int generateThreadId() {
-
     for (int attempt = 0;
          attempt <= MAX_NATIVE_THREADS;
          ++attempt) {
@@ -160,7 +154,6 @@ static int generateThreadId() {
 static void processNextTask(
     const std::shared_ptr<NativeWorker>& worker
 ) {
-
     std::shared_ptr<NativeTask> task;
 
     {
@@ -180,7 +173,6 @@ static void processNextTask(
     int64_t sum = 0;
 
     for (int64_t i = 1; i <= task->limit; ++i) {
-
         if (worker->stopRequested.load()) {
             break;
         }
@@ -192,12 +184,9 @@ static void processNextTask(
         std::lock_guard<std::mutex> lock(taskMutex);
 
         if (worker->stopRequested.load()) {
-
             task->result = -1;
             task->state = TaskState::CANCELLED;
-
         } else {
-
             task->result = sum;
             task->state = TaskState::COMPLETED;
         }
@@ -211,20 +200,15 @@ static void processNextTask(
 static void runNativeWorker(
     const std::shared_ptr<NativeWorker>& worker
 ) {
-
     while (!worker->stopRequested.load()) {
-
         // Teste individual anterior.
         if (worker->sumRequested.load() &&
             !worker->sumStarted.exchange(true)) {
 
-            const int64_t limit =
-                worker->sumLimit.load();
-
+            const int64_t limit = worker->sumLimit.load();
             int64_t sum = 0;
 
             for (int64_t i = 1; i <= limit; ++i) {
-
                 if (worker->stopRequested.load()) {
                     break;
                 }
@@ -237,7 +221,7 @@ static void runNativeWorker(
             }
         }
 
-        // Novo sistema de tarefas compartilhadas.
+        // Sistema de tarefas compartilhadas.
         processNextTask(worker);
 
         worker->iterations.fetch_add(1);
@@ -256,7 +240,6 @@ static void runNativeWorker(
 
 extern "C"
 void* pes_malloc(size_t size) {
-
     if (size == 0 || size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
@@ -266,7 +249,6 @@ void* pes_malloc(size_t size) {
 
 extern "C"
 void* pes_calloc(size_t count, size_t size) {
-
     if (count == 0 || size == 0) {
         return nullptr;
     }
@@ -284,7 +266,6 @@ void* pes_calloc(size_t count, size_t size) {
 
 extern "C"
 void* pes_realloc(void* pointer, size_t size) {
-
     if (size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
@@ -312,7 +293,6 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
     JNIEnv* env,
     jobject
 ) {
-
     const char* information =
         "PES2019 Native Runtime\n"
         "Plataforma: Android\n"
@@ -324,7 +304,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Limite de threads: 8\n"
         "Tarefas de soma: Limites individuais\n"
         "Fila de tarefas: Ativa\n"
-        "Limite de tarefas armazenadas: 256";
+        "Limite de tarefas armazenadas: 256\n"
+        "Cancelamento no encerramento: Ativo";
 
     return env->NewStringUTF(information);
 }
@@ -339,7 +320,6 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     JNIEnv*,
     jobject
 ) {
-
     const size_t testSize = 1024;
 
     void* memory = pes_malloc(testSize);
@@ -350,10 +330,7 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
 
     std::memset(memory, 0x11, testSize);
 
-    void* resized = pes_realloc(
-        memory,
-        testSize * 2
-    );
+    void* resized = pes_realloc(memory, testSize * 2);
 
     if (resized == nullptr) {
         pes_free(memory);
@@ -389,7 +366,6 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
     jobject,
     jlong requestedSize
 ) {
-
     if (requestedSize <= 0 ||
         requestedSize > static_cast<jlong>(MAX_BLOCK_SIZE)) {
         return 0;
@@ -437,7 +413,6 @@ Java_com_pesnative_NativeRuntime_nativeFree(
     jobject,
     jlong address
 ) {
-
     if (address == 0) {
         return JNI_FALSE;
     }
@@ -472,7 +447,6 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocatedBytes(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(allocationMutex);
 
     return static_cast<jlong>(allocatedBytes);
@@ -484,7 +458,6 @@ Java_com_pesnative_NativeRuntime_nativeGetAllocationCount(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(allocationMutex);
 
     return static_cast<jint>(allocations.size());
@@ -496,12 +469,9 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(allocationMutex);
 
-    jint released = static_cast<jint>(
-        allocations.size()
-    );
+    jint released = static_cast<jint>(allocations.size());
 
     for (auto& allocation : allocations) {
         std::free(allocation.first);
@@ -523,10 +493,7 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
     JNIEnv*,
     jobject
 ) {
-
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     if (nativeWorkers.size() >= MAX_NATIVE_THREADS) {
         return -1;
@@ -541,7 +508,6 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
     std::shared_ptr<NativeWorker> worker;
 
     try {
-
         worker = std::make_shared<NativeWorker>();
 
         worker->id = id;
@@ -556,7 +522,6 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
         return id;
 
     } catch (...) {
-
         if (worker != nullptr) {
             worker->stopRequested.store(true);
             worker->running.store(false);
@@ -579,14 +544,11 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
     jobject,
     jint id
 ) {
-
     std::shared_ptr<NativeWorker> worker;
     std::thread threadToJoin;
 
     {
-        std::lock_guard<std::mutex> lock(
-            nativeWorkersMutex
-        );
+        std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
         auto iterator = nativeWorkers.find(id);
 
@@ -614,7 +576,7 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
 }
 
 // ==========================================
-// ENCERRAR TODAS AS THREADS
+// ENCERRAR TODAS AS THREADS E CANCELAR A FILA
 // ==========================================
 
 extern "C"
@@ -623,11 +585,10 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
     JNIEnv*,
     jobject
 ) {
-
     std::vector<std::thread> threadsToJoin;
 
     {
-        std::lock_guard<std::mutex> lock(
+        std::lock_guard<std::mutex> workersLock(
             nativeWorkersMutex
         );
 
@@ -637,14 +598,32 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
             return JNI_FALSE;
         }
 
-        for (auto& entry : nativeWorkers) {
+        {
+            std::lock_guard<std::mutex> tasksLock(
+                taskMutex
+            );
 
+            // Impedir que os workers iniciem novas tarefas.
+            for (auto& entry : nativeWorkers) {
+                entry.second->stopRequested.store(true);
+            }
+
+            // Cancelar as tarefas que ainda não começaram.
+            for (auto& task : pendingTasks) {
+                task->result = -1;
+                task->state = TaskState::CANCELLED;
+            }
+
+            // As tarefas continuam registradas em nativeTasks
+            // para consulta do relatório.
+            pendingTasks.clear();
+        }
+
+        // Retirar as threads do registro antes do join.
+        for (auto& entry : nativeWorkers) {
             auto& worker = entry.second;
 
-            worker->stopRequested.store(true);
-
             if (worker->thread.joinable()) {
-
                 threadsToJoin.push_back(
                     std::move(worker->thread)
                 );
@@ -654,8 +633,8 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
         nativeWorkers.clear();
     }
 
+    // Aguardar sem manter os mutexes bloqueados.
     for (auto& thread : threadsToJoin) {
-
         if (thread.joinable()) {
             thread.join();
         }
@@ -675,10 +654,7 @@ Java_com_pesnative_NativeRuntime_nativeIsThreadRunning(
     jobject,
     jint id
 ) {
-
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     auto iterator = nativeWorkers.find(id);
 
@@ -698,10 +674,7 @@ Java_com_pesnative_NativeRuntime_nativeGetThreadIterations(
     jobject,
     jint id
 ) {
-
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     auto iterator = nativeWorkers.find(id);
 
@@ -720,10 +693,7 @@ Java_com_pesnative_NativeRuntime_nativeGetThreadCount(
     JNIEnv*,
     jobject
 ) {
-
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     return static_cast<jint>(nativeWorkers.size());
 }
@@ -734,10 +704,7 @@ Java_com_pesnative_NativeRuntime_nativeGetTotalThreadIterations(
     JNIEnv*,
     jobject
 ) {
-
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     uint64_t total = 0;
 
@@ -756,16 +723,13 @@ static jboolean requestSumTask(
     jint id,
     jlong limit
 ) {
-
     if (id <= 0 ||
         limit <= 0 ||
         limit > MAX_SUM_LIMIT) {
         return JNI_FALSE;
     }
 
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     auto iterator = nativeWorkers.find(id);
 
@@ -781,10 +745,7 @@ static jboolean requestSumTask(
         return JNI_FALSE;
     }
 
-    worker->sumLimit.store(
-        static_cast<int64_t>(limit)
-    );
-
+    worker->sumLimit.store(static_cast<int64_t>(limit));
     worker->sumResult.store(-1);
     worker->sumStarted.store(false);
     worker->sumRequested.store(true);
@@ -799,7 +760,6 @@ Java_com_pesnative_NativeRuntime_nativeRequestSumTask(
     jobject,
     jint id
 ) {
-
     return requestSumTask(id, SUM_LIMIT);
 }
 
@@ -811,7 +771,6 @@ Java_com_pesnative_NativeRuntime_nativeRequestSumTaskWithLimit(
     jint id,
     jlong limit
 ) {
-
     return requestSumTask(id, limit);
 }
 
@@ -822,14 +781,11 @@ Java_com_pesnative_NativeRuntime_nativeGetSumTaskResult(
     jobject,
     jint id
 ) {
-
     if (id <= 0) {
         return -2;
     }
 
-    std::lock_guard<std::mutex> lock(
-        nativeWorkersMutex
-    );
+    std::lock_guard<std::mutex> lock(nativeWorkersMutex);
 
     auto iterator = nativeWorkers.find(id);
 
@@ -843,7 +799,7 @@ Java_com_pesnative_NativeRuntime_nativeGetSumTaskResult(
 }
 
 // ==========================================
-// NOVO: ADICIONAR TAREFA À FILA
+// ADICIONAR TAREFA À FILA
 // ==========================================
 
 extern "C"
@@ -853,7 +809,6 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
     jobject,
     jlong limit
 ) {
-
     if (limit <= 0 || limit > MAX_SUM_LIMIT) {
         return -1;
     }
@@ -871,7 +826,6 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
     }
 
     try {
-
         auto task = std::make_shared<NativeTask>();
 
         task->id = id;
@@ -895,7 +849,7 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
 }
 
 // ==========================================
-// NOVO: CONSULTAR ESTADO DA TAREFA
+// CONSULTAR ESTADO DA TAREFA
 // ==========================================
 
 extern "C"
@@ -905,7 +859,6 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskState(
     jobject,
     jint id
 ) {
-
     std::lock_guard<std::mutex> lock(taskMutex);
 
     auto iterator = nativeTasks.find(id);
@@ -914,13 +867,11 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskState(
         return -1;
     }
 
-    return static_cast<jint>(
-        iterator->second->state
-    );
+    return static_cast<jint>(iterator->second->state);
 }
 
 // ==========================================
-// NOVO: CONSULTAR RESULTADO DA TAREFA
+// CONSULTAR RESULTADO DA TAREFA
 // ==========================================
 
 extern "C"
@@ -930,7 +881,6 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskResult(
     jobject,
     jint id
 ) {
-
     std::lock_guard<std::mutex> lock(taskMutex);
 
     auto iterator = nativeTasks.find(id);
@@ -953,7 +903,7 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskResult(
 }
 
 // ==========================================
-// NOVO: CONTAR TAREFAS ARMAZENADAS
+// CONTAR TAREFAS ARMAZENADAS
 // ==========================================
 
 extern "C"
@@ -962,14 +912,13 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskCount(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(taskMutex);
 
     return static_cast<jint>(nativeTasks.size());
 }
 
 // ==========================================
-// NOVO: CONTAR TAREFAS PENDENTES
+// CONTAR TAREFAS PENDENTES
 // ==========================================
 
 extern "C"
@@ -978,14 +927,13 @@ Java_com_pesnative_NativeRuntime_nativeGetPendingTaskCount(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(taskMutex);
 
     return static_cast<jint>(pendingTasks.size());
 }
 
 // ==========================================
-// NOVO: LIMPAR TAREFAS FINALIZADAS
+// LIMPAR TAREFAS FINALIZADAS
 // ==========================================
 
 extern "C"
@@ -994,7 +942,6 @@ Java_com_pesnative_NativeRuntime_nativeClearFinishedTasks(
     JNIEnv*,
     jobject
 ) {
-
     std::lock_guard<std::mutex> lock(taskMutex);
 
     jint removed = 0;
@@ -1011,7 +958,6 @@ Java_com_pesnative_NativeRuntime_nativeClearFinishedTasks(
             ++removed;
 
         } else {
-
             ++iterator;
         }
     }
@@ -1029,6 +975,5 @@ JNI_OnLoad(
     JavaVM*,
     void*
 ) {
-
     return JNI_VERSION_1_6;
 }
