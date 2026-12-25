@@ -337,6 +337,10 @@ class MainActivity : Activity() {
             testNativeMemoryIntegrity()
         }
 
+        button("Teste de concorrência JNI da memória nativa (8 workers / 800 operações)") {
+            testNativeMemoryConcurrencyJNI()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -1867,6 +1871,47 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport(if (approved) "Integridade da memória aprovada" else "Resultado do teste de integridade", report, false)
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DE CONCORRÊNCIA JNI DA MEMÓRIA NATIVA
+    // ==========================================
+
+    private fun testNativeMemoryConcurrencyJNI() {
+        if (analyzing) return
+
+        startLoading(
+            "Concorrência da memória nativa",
+            "Executando 8 workers simultâneos e 800 operações JNI. Aguarde."
+        )
+
+        Thread {
+            val report = try {
+                NativeMemoryConcurrencyTest.runTest()
+            } catch (e: Exception) {
+                "ERRO NO TESTE DE CONCORRÊNCIA\n\n" +
+                    (e.message ?: "Erro desconhecido.")
+            } catch (e: LinkageError) {
+                "ERRO JNI NO TESTE DE CONCORRÊNCIA\n\n" +
+                    (e.message ?: "Falha de ligação nativa.")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved = report.contains("RESULTADO: APROVADO")
+
+                showReport(
+                    if (approved) {
+                        "Concorrência da memória aprovada"
+                    } else {
+                        "Resultado do teste de concorrência"
+                    },
+                    report,
+                    false
+                )
             }
         }.start()
     }
