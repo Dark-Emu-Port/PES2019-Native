@@ -2,6 +2,10 @@ package com.pesnative
 
 object NativeRuntime {
 
+    // ==========================================
+    // ESTADO DO RUNTIME
+    // ==========================================
+
     enum class RuntimeState {
         NOT_LOADED,
         LOADED,
@@ -26,11 +30,16 @@ object NativeRuntime {
 
     private var workerId = -1
 
+    // ==========================================
+    // ESTADOS DAS TAREFAS
+    // ==========================================
+
     const val TASK_NOT_FOUND = -1
     const val TASK_PENDING = 0
     const val TASK_RUNNING = 1
     const val TASK_COMPLETED = 2
     const val TASK_CANCELLED = 3
+    const val TASK_PAUSED = 4
 
     // ==========================================
     // INICIALIZAÇÃO
@@ -94,12 +103,14 @@ object NativeRuntime {
     // ==========================================
 
     private external fun nativeGetInfo(): String
+
     private external fun nativeTestMemory(): Boolean
 
     fun getNativeInfo(): String {
         if (!isLoaded()) {
             return "Biblioteca nativa não carregada."
         }
+
         return nativeGetInfo()
     }
 
@@ -112,13 +123,21 @@ object NativeRuntime {
     // ==========================================
 
     private external fun nativeAllocate(size: Long): Long
+
     private external fun nativeFree(address: Long): Boolean
+
     private external fun nativeGetAllocatedBytes(): Long
+
     private external fun nativeGetAllocationCount(): Int
+
     private external fun nativeFreeAll(): Int
 
     fun allocate(size: Long): Long {
-        return if (isLoaded()) nativeAllocate(size) else 0L
+        return if (isLoaded()) {
+            nativeAllocate(size)
+        } else {
+            0L
+        }
     }
 
     fun free(address: Long): Boolean {
@@ -126,15 +145,27 @@ object NativeRuntime {
     }
 
     fun getAllocatedBytes(): Long {
-        return if (isLoaded()) nativeGetAllocatedBytes() else 0L
+        return if (isLoaded()) {
+            nativeGetAllocatedBytes()
+        } else {
+            0L
+        }
     }
 
     fun getAllocationCount(): Int {
-        return if (isLoaded()) nativeGetAllocationCount() else 0
+        return if (isLoaded()) {
+            nativeGetAllocationCount()
+        } else {
+            0
+        }
     }
 
     fun freeAll(): Int {
-        return if (isLoaded()) nativeFreeAll() else 0
+        return if (isLoaded()) {
+            nativeFreeAll()
+        } else {
+            0
+        }
     }
 
     // ==========================================
@@ -142,23 +173,36 @@ object NativeRuntime {
     // ==========================================
 
     private external fun nativeCreateThread(): Int
+
     private external fun nativeStopThread(id: Int): Boolean
+
     private external fun nativeStopAllThreads(): Boolean
+
     private external fun nativeIsThreadRunning(id: Int): Boolean
+
     private external fun nativeGetThreadIterations(id: Int): Long
+
     private external fun nativeGetThreadCount(): Int
+
     private external fun nativeGetTotalThreadIterations(): Long
 
     fun createNativeThread(): Int {
-        return if (isLoaded()) nativeCreateThread() else -1
+        return if (isLoaded()) {
+            nativeCreateThread()
+        } else {
+            -1
+        }
     }
 
     fun stopNativeThread(id: Int): Boolean {
-        return isLoaded() && id > 0 && nativeStopThread(id)
+        return isLoaded() &&
+            id > 0 &&
+            nativeStopThread(id)
     }
 
     // A chamada aguarda o encerramento das threads.
-    // No teste, execute fora da thread principal do Android.
+    // Execute fora da thread principal do Android.
+
     @Synchronized
     fun stopAllNativeThreads(): Boolean {
         if (!isLoaded()) {
@@ -166,14 +210,18 @@ object NativeRuntime {
         }
 
         val stopped = nativeStopAllThreads()
+
         if (stopped) {
             workerId = -1
         }
+
         return stopped
     }
 
     fun isNativeThreadRunning(id: Int): Boolean {
-        return isLoaded() && id > 0 && nativeIsThreadRunning(id)
+        return isLoaded() &&
+            id > 0 &&
+            nativeIsThreadRunning(id)
     }
 
     fun getNativeThreadIterations(id: Int): Long {
@@ -185,7 +233,11 @@ object NativeRuntime {
     }
 
     fun getNativeThreadCount(): Int {
-        return if (isLoaded()) nativeGetThreadCount() else 0
+        return if (isLoaded()) {
+            nativeGetThreadCount()
+        } else {
+            0
+        }
     }
 
     fun getTotalNativeThreadIterations(): Long {
@@ -211,6 +263,7 @@ object NativeRuntime {
         }
 
         workerId = createNativeThread()
+
         return workerId > 0
     }
 
@@ -221,15 +274,18 @@ object NativeRuntime {
         }
 
         val stopped = stopNativeThread(workerId)
+
         if (stopped) {
             workerId = -1
         }
+
         return stopped
     }
 
     @Synchronized
     fun isWorkerRunning(): Boolean {
-        return workerId > 0 && isNativeThreadRunning(workerId)
+        return workerId > 0 &&
+            isNativeThreadRunning(workerId)
     }
 
     @Synchronized
@@ -241,20 +297,29 @@ object NativeRuntime {
     // TAREFAS INDIVIDUAIS
     // ==========================================
 
-    private external fun nativeRequestSumTask(id: Int): Boolean
+    private external fun nativeRequestSumTask(
+        id: Int
+    ): Boolean
 
     private external fun nativeRequestSumTaskWithLimit(
         id: Int,
         limit: Long
     ): Boolean
 
-    private external fun nativeGetSumTaskResult(id: Int): Long
+    private external fun nativeGetSumTaskResult(
+        id: Int
+    ): Long
 
     fun requestSumTask(id: Int): Boolean {
-        return isLoaded() && id > 0 && nativeRequestSumTask(id)
+        return isLoaded() &&
+            id > 0 &&
+            nativeRequestSumTask(id)
     }
 
-    fun requestSumTaskWithLimit(id: Int, limit: Long): Boolean {
+    fun requestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean {
         return isLoaded() &&
             id > 0 &&
             nativeRequestSumTaskWithLimit(id, limit)
@@ -272,15 +337,30 @@ object NativeRuntime {
     // FILA DE TAREFAS NATIVAS
     // ==========================================
 
-    private external fun nativeEnqueueSumTask(limit: Long): Int
-    private external fun nativeGetTaskState(id: Int): Int
-    private external fun nativeGetTaskResult(id: Int): Long
+    private external fun nativeEnqueueSumTask(
+        limit: Long
+    ): Int
+
+    private external fun nativeGetTaskState(
+        id: Int
+    ): Int
+
+    private external fun nativeGetTaskResult(
+        id: Int
+    ): Long
+
     private external fun nativeGetTaskCount(): Int
+
     private external fun nativeGetPendingTaskCount(): Int
+
     private external fun nativeClearFinishedTasks(): Int
 
     fun enqueueSumTask(limit: Long): Int {
-        return if (isLoaded()) nativeEnqueueSumTask(limit) else -1
+        return if (isLoaded()) {
+            nativeEnqueueSumTask(limit)
+        } else {
+            -1
+        }
     }
 
     fun getTaskState(id: Int): Int {
@@ -297,6 +377,7 @@ object NativeRuntime {
             TASK_RUNNING -> "EXECUTANDO"
             TASK_COMPLETED -> "CONCLUÍDA"
             TASK_CANCELLED -> "CANCELADA"
+            TASK_PAUSED -> "PAUSADA"
             else -> "NÃO ENCONTRADA"
         }
     }
@@ -310,14 +391,62 @@ object NativeRuntime {
     }
 
     fun getTaskCount(): Int {
-        return if (isLoaded()) nativeGetTaskCount() else 0
+        return if (isLoaded()) {
+            nativeGetTaskCount()
+        } else {
+            0
+        }
     }
 
     fun getPendingTaskCount(): Int {
-        return if (isLoaded()) nativeGetPendingTaskCount() else 0
+        return if (isLoaded()) {
+            nativeGetPendingTaskCount()
+        } else {
+            0
+        }
     }
 
     fun clearFinishedTasks(): Int {
-        return if (isLoaded()) nativeClearFinishedTasks() else 0
+        return if (isLoaded()) {
+            nativeClearFinishedTasks()
+        } else {
+            0
+        }
+    }
+
+    // ==========================================
+    // PAUSA E RETOMADA DE TAREFAS
+    // ==========================================
+
+    private external fun nativePauseTask(
+        id: Int
+    ): Boolean
+
+    private external fun nativeResumeTask(
+        id: Int
+    ): Boolean
+
+    private external fun nativeGetTaskProgress(
+        id: Int
+    ): Long
+
+    fun pauseTask(id: Int): Boolean {
+        return isLoaded() &&
+            id > 0 &&
+            nativePauseTask(id)
+    }
+
+    fun resumeTask(id: Int): Boolean {
+        return isLoaded() &&
+            id > 0 &&
+            nativeResumeTask(id)
+    }
+
+    fun getTaskProgress(id: Int): Long {
+        return if (isLoaded() && id > 0) {
+            nativeGetTaskProgress(id)
+        } else {
+            -1L
+        }
     }
 }
