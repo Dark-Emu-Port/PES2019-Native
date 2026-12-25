@@ -60,6 +60,7 @@ class MainActivity : Activity() {
                 NativeThreadManager.stop()
             }
         } catch (_: Exception) {
+        } catch (_: LinkageError) {
         }
 
         super.onDestroy()
@@ -261,6 +262,11 @@ class MainActivity : Activity() {
             testNativeSumTask()
         }
 
+        // NOVO TESTE
+        button("Testar múltiplas threads") {
+            testMultipleNativeThreads()
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -381,6 +387,8 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 "ERRO NO DIAGNÓSTICO\n\n" +
                 (e.message ?: "Erro desconhecido.")
+            } catch (e: LinkageError) {
+                "ERRO JNI\n\n${e.message}"
             }
 
             runOnUiThread {
@@ -483,9 +491,13 @@ class MainActivity : Activity() {
         container.addView(information)
         container.addView(status)
 
+        val scroll = ScrollView(this).apply {
+            addView(container)
+        }
+
         val dialog = AlertDialog.Builder(this)
             .setTitle("Gerenciador de Memória")
-            .setView(container)
+            .setView(scroll)
             .setNegativeButton("Fechar", null)
             .create()
 
@@ -584,7 +596,8 @@ class MainActivity : Activity() {
                 appendLine()
                 appendLine("Biblioteca: libpesnative.so")
                 appendLine("Execução: C++ / JNI")
-                appendLine("Threads simultâneas: 1")
+                appendLine("Limite de workers: 8")
+                appendLine("Teste múltiplo: 2 workers")
             }
         }
 
@@ -636,8 +649,6 @@ class MainActivity : Activity() {
             } else {
                 "Não foi possível iniciar a thread."
             }
-
-            refreshInformation()
         }
 
         addActionButton("ENCERRAR THREAD NATIVA") {
@@ -650,8 +661,6 @@ class MainActivity : Activity() {
             } else {
                 "Não foi possível confirmar o encerramento."
             }
-
-            refreshInformation()
         }
 
         addActionButton("ATUALIZAR INFORMAÇÕES") {
@@ -736,16 +745,12 @@ class MainActivity : Activity() {
 
                 val deadline = startedAt + 5000L
 
-                while (!destroyed &&
+                while (
+                    !destroyed &&
                     SystemClock.elapsedRealtime() < deadline
                 ) {
                     val current =
                         NativeRuntime.getSumTaskResult(workerId)
-
-                    if (current == expected) {
-                        result = current
-                        break
-                    }
 
                     if (current > 0L) {
                         result = current
@@ -849,6 +854,318 @@ class MainActivity : Activity() {
                         "Tarefa nativa aprovada"
                     } else {
                         "Resultado da tarefa nativa"
+                    },
+                    report = report,
+                    allowFolderChange = false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // NOVO: TESTE DE MÚLTIPLAS THREADS NATIVAS
+    // ==========================================
+
+    private fun testMultipleNativeThreads() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de múltiplas threads",
+            "Criando duas threads nativas independentes.\n\n" +
+            "Thread 1: soma de 1 até 1.000.000.\n" +
+            "Thread 2: soma de 1 até 2.000.000.\n\n" +
+            "Aguarde a conclusão."
+        )
+
+        Thread {
+            val limit1 = 1_000_000L
+            val limit2 = 2_000_000L
+
+            val expected1 = 500_000_500_000L
+            val expected2 = 2_000_001_000_000L
+
+            var id1 = -1
+            var id2 = -1
+
+            var result1 = -1L
+            var result2 = -1L
+
+            var elapsed1 = -1L
+            var elapsed2 = -1L
+
+            var stopped1 = false
+            var stopped2 = false
+
+            var accepted1 = false
+            var accepted2 = false
+
+            var error: String? = null
+
+            try {
+                val runtime = NativeRuntime.initialize()
+
+                if (runtime.state != NativeRuntime.RuntimeState.LOADED) {
+                    throw IllegalStateException(runtime.message)
+                }
+
+                id1 = NativeRuntime.createNativeThread()
+
+                if (id1 < 0) {
+                    throw IllegalStateException(
+                        "Não foi possível criar a primeira thread."
+                    )
+                }
+
+                id2 = NativeRuntime.createNativeThread()
+
+                if (id2 < 0) {
+                    throw IllegalStateException(
+                        "Não foi possível criar a segunda thread."
+                    )
+                }
+
+                if (id1 == id2) {
+                    throw IllegalStateException(
+                        "As threads receberam o mesmo ID."
+                    )
+                }
+
+                val startedAt1 = SystemClock.elapsedRealtime()
+
+                accepted1 =
+                    NativeRuntime.requestSumTaskWithLimit(
+                        id1,
+                        limit1
+                    )
+
+                if (!accepted1) {
+                    throw IllegalStateException(
+                        "A primeira thread recusou a tarefa."
+                    )
+                }
+
+                val startedAt2 = SystemClock.elapsedRealtime()
+
+                accepted2 =
+                    NativeRuntime.requestSumTaskWithLimit(
+                        id2,
+                        limit2
+                    )
+
+                if (!accepted2) {
+                    throw IllegalStateException(
+                        "A segunda thread recusou a tarefa."
+                    )
+                }
+
+                val deadline = startedAt1 + 5000L
+
+                // As duas tarefas são enviadas antes da espera.
+                while (
+                    !destroyed &&
+                    SystemClock.elapsedRealtime() < deadline
+                ) {
+                    if (result1 < 0L) {
+                        val current1 =
+                            NativeRuntime.getSumTaskResult(id1)
+
+                        if (current1 > 0L) {
+                            result1 = current1
+                            elapsed1 =
+                                SystemClock.elapsedRealtime() -
+                                startedAt1
+                        }
+                    }
+
+                    if (result2 < 0L) {
+                        val current2 =
+                            NativeRuntime.getSumTaskResult(id2)
+
+                        if (current2 > 0L) {
+                            result2 = current2
+                            elapsed2 =
+                                SystemClock.elapsedRealtime() -
+                                startedAt2
+                        }
+                    }
+
+                    if (result1 > 0L && result2 > 0L) {
+                        break
+                    }
+
+                    Thread.sleep(10)
+                }
+
+                if (result1 < 0L || result2 < 0L) {
+                    error = if (destroyed) {
+                        "Teste cancelado pelo encerramento da tela."
+                    } else {
+                        "Tempo limite de 5 segundos atingido."
+                    }
+                }
+
+            } catch (e: Exception) {
+                error = e.message ?: "Erro desconhecido."
+            } catch (e: LinkageError) {
+                error = "Falha na ligação JNI: ${e.message}"
+            } finally {
+
+                // Encerrar somente as threads criadas neste teste.
+                if (id1 >= 0) {
+                    try {
+                        stopped1 =
+                            NativeRuntime.stopNativeThread(id1)
+                    } catch (e: Exception) {
+                        error = error ?:
+                            "Erro ao encerrar thread 1: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?:
+                            "Erro JNI ao encerrar thread 1: ${e.message}"
+                    }
+                }
+
+                if (id2 >= 0 && id2 != id1) {
+                    try {
+                        stopped2 =
+                            NativeRuntime.stopNativeThread(id2)
+                    } catch (e: Exception) {
+                        error = error ?:
+                            "Erro ao encerrar thread 2: ${e.message}"
+                    } catch (e: LinkageError) {
+                        error = error ?:
+                            "Erro JNI ao encerrar thread 2: ${e.message}"
+                    }
+                }
+            }
+
+            val approved =
+                error == null &&
+                id1 >= 0 &&
+                id2 >= 0 &&
+                id1 != id2 &&
+                accepted1 &&
+                accepted2 &&
+                result1 == expected1 &&
+                result2 == expected2 &&
+                stopped1 &&
+                stopped2
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("TESTE DE MÚLTIPLAS THREADS")
+                appendLine("==============================")
+                appendLine()
+
+                appendLine("RUNTIME")
+                appendLine("------------------------------")
+                appendLine("Biblioteca: libpesnative.so")
+                appendLine("Linguagem: C++ / JNI")
+                appendLine("Threads solicitadas: 2")
+                appendLine()
+
+                appendLine("THREAD 1")
+                appendLine("------------------------------")
+                appendLine("ID: $id1")
+                appendLine("Limite: $limit1")
+                appendLine(
+                    "Tarefa aceita: " +
+                    if (accepted1) "SIM" else "NÃO"
+                )
+                appendLine("Valor esperado: $expected1")
+                appendLine(
+                    "Valor obtido: " +
+                    if (result1 > 0L) {
+                        result1.toString()
+                    } else {
+                        "Não disponível"
+                    }
+                )
+                appendLine(
+                    "Tempo de espera: " +
+                    if (elapsed1 >= 0L) "$elapsed1 ms"
+                    else "Não disponível"
+                )
+                appendLine(
+                    "Cálculo: " +
+                    if (result1 == expected1) "OK" else "FALHOU"
+                )
+                appendLine()
+
+                appendLine("THREAD 2")
+                appendLine("------------------------------")
+                appendLine("ID: $id2")
+                appendLine("Limite: $limit2")
+                appendLine(
+                    "Tarefa aceita: " +
+                    if (accepted2) "SIM" else "NÃO"
+                )
+                appendLine("Valor esperado: $expected2")
+                appendLine(
+                    "Valor obtido: " +
+                    if (result2 > 0L) {
+                        result2.toString()
+                    } else {
+                        "Não disponível"
+                    }
+                )
+                appendLine(
+                    "Tempo de espera: " +
+                    if (elapsed2 >= 0L) "$elapsed2 ms"
+                    else "Não disponível"
+                )
+                appendLine(
+                    "Cálculo: " +
+                    if (result2 == expected2) "OK" else "FALHOU"
+                )
+                appendLine()
+
+                appendLine("INDEPENDÊNCIA")
+                appendLine("------------------------------")
+                appendLine(
+                    "IDs distintos: " +
+                    if (id1 >= 0 && id2 >= 0 && id1 != id2) {
+                        "SIM"
+                    } else {
+                        "NÃO"
+                    }
+                )
+                appendLine()
+
+                appendLine("ENCERRAMENTO")
+                appendLine("------------------------------")
+                appendLine(
+                    "Thread 1 encerrada: " +
+                    if (stopped1) "SIM" else "NÃO"
+                )
+                appendLine(
+                    "Thread 2 encerrada: " +
+                    if (stopped2) "SIM" else "NÃO"
+                )
+
+                if (error != null) {
+                    appendLine()
+                    appendLine("ERRO")
+                    appendLine("------------------------------")
+                    appendLine(error)
+                }
+
+                appendLine()
+                appendLine("==============================")
+                appendLine(
+                    "RESULTADO: " +
+                    if (approved) "APROVADO" else "REPROVADO"
+                )
+                appendLine("==============================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    title = if (approved) {
+                        "Múltiplas threads aprovadas"
+                    } else {
+                        "Resultado de múltiplas threads"
                     },
                     report = report,
                     allowFolderChange = false
