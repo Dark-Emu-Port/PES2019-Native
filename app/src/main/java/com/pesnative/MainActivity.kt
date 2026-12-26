@@ -271,6 +271,10 @@ class MainActivity : Activity() {
             showNativeRuntime()
         }
 
+        button("Teste de Compatibilidade de Memória Windows") {
+            testWindowsMemoryCompatibility()
+        }
+
         button("Testar tudo — bateria completa") {
             testAllNativeSystems()
         }
@@ -979,6 +983,45 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (!finishLoading()) return@runOnUiThread
                 showReport("Teste de memória do runtime", report, false)
+            }
+        }.start()
+    }
+
+    private fun testWindowsMemoryCompatibility() {
+        if (analyzing || destroyed) return
+
+        startLoading(
+            "Compatibilidade de memória Windows",
+            "Executando os testes experimentais de VirtualAlloc, " +
+                "VirtualFree, VirtualProtect e VirtualQuery.\\n\\n" +
+                "Aguarde a geração do relatório."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testWindowsMemoryCompatibility()
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS\\n" +
+                    "========================================\\n\\n" +
+                    "ERRO JNI / BIBLIOTECA\\n" +
+                    (e.message ?: "Símbolo nativo não encontrado.")
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS\\n" +
+                    "========================================\\n\\n" +
+                    "ERRO AO EXECUTAR O TESTE\\n" +
+                    (e.message ?: e.javaClass.simpleName)
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                showReport(
+                    "Compatibilidade de memória Windows",
+                    report,
+                    false
+                )
             }
         }.start()
     }
