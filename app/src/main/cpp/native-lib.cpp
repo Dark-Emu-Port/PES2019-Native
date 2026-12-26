@@ -20,6 +20,7 @@
 
 #include "PeLoader.h"
 #include "MemoryRuntimeTest.h"
+#include "MemoryLeakTest.h"
 
 // ==================================================
 // GERENCIADOR DE MEMÓRIA
@@ -295,7 +296,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Progresso de tarefas: Ativo\n"
         "Carregador PE: Integrado\n"
         "Carregamento PE por descritor: Ativo\n"
-        "Teste de memoria UCRTBASE: Integrado"
+        "Teste de memoria UCRTBASE: Integrado\n"
+        "Teste de ciclos de memoria: Integrado"
     );
 }
 
@@ -347,6 +349,28 @@ Java_com_pesnative_NativeRuntime_nativeMemoryRuntimeReport(
                 e.what();
 
         return env->NewStringUTF(report.c_str());
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste de memoria."
+        );
+    }
+}
+
+// ==================================================
+// NOVO JNI: TESTE DE CICLOS E VAZAMENTOS DE MEMÓRIA
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeMemoryLeakReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report = runMemoryLeakTest();
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste de ciclos de memoria."
+        );
     } catch (...) {
         return env->NewStringUTF(
                 "ERRO: falha inesperada no teste de memoria."
