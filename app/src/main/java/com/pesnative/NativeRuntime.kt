@@ -70,6 +70,8 @@ object NativeRuntime {
 
     private external fun nativeWindowsMemoryReport(): String
 
+    private external fun nativeTranslatorReport(): String
+
     // ==================================================
     // JNI: GERENCIADOR DE MEMÓRIA
     // ==================================================
@@ -394,6 +396,18 @@ object NativeRuntime {
     // ==================================================
     // TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS
     // ==================================================
+
+    fun testTranslator(): String {
+        val runtime = initialize()
+        if (runtime.state != RuntimeState.LOADED) return runtime.message
+        return try {
+            nativeTranslatorReport()
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do tradutor indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no diagnóstico do tradutor: ${e.message}"
+        }
+    }
 
     fun testWindowsMemoryCompatibility(): String {
 
