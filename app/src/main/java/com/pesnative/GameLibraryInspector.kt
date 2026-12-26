@@ -61,13 +61,18 @@ object GameLibraryInspector {
 
     private data class Resolution(
         val status: ResolutionStatus,
-        val path: String
+        val path: String,
+        val targetDll: String? = null,
+        val targetName: String? = null,
+        val targetOrdinal: Long? = null,
+        val forwarded: Boolean = false
     )
 
-    // Informações do registro UCRTBASE.
     private data class UcrtImportInfo(
         val name: String,
-        val registered: UcrtBaseFunction?
+        val registered: UcrtBaseFunction?,
+        val direct: Boolean = false,
+        val forwarded: Boolean = false
     )
 
     private fun ucrtStatusLabel(
@@ -544,8 +549,12 @@ object GameLibraryInspector {
                         }
 
                         return Resolution(
-                            status,
-                            chain.joinToString(" -> ")
+                            status = status,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
                     }
 
@@ -586,8 +595,12 @@ object GameLibraryInspector {
                         }
 
                         return Resolution(
-                            status,
-                            chain.joinToString(" -> ")
+                            status = status,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
                     }
 
@@ -639,78 +652,33 @@ object GameLibraryInspector {
                 normalize(it)
             }
 
-            // Consulta as importações diretas da UCRTBASE.
-            // Não altera o status das funções cadastradas.
+            // Registro de destinos UCRTBASE, diretos e encaminhados.
+            // Símbolos PE são sensíveis a maiúsculas e minúsculas.
             val ucrtImports = linkedMapOf<String, UcrtImportInfo>()
 
-            for (library in imports) {
+            fun recordUcrt(result: Resolution) {
 
-                if (
-                    normalize(library.name.trim()) != "ucrtbase.dll"
-                ) {
-                    continue
-                }
+                if (result.targetDll != "ucrtbase.dll") return
 
-                for (function in library.functions) {
+                val symbol = result.targetName
+                val ordinal = result.targetOrdinal
 
-                    val name = function.name?.trim()
+                val key = symbol
+                    ?: ordinal?.let { "#$it" }
+                    ?: return
 
-                    if (name.isNullOrEmpty()) {
+                val previous = ucrtImports[key]
 
-                        val ordinal = function.ordinal ?: continue
-                        val key = "#$ordinal"
-
-                        ucrtImports.putIfAbsent(
-                            key,
-                            UcrtImportInfo(
-                                name = key,
-                                registered = null
-                            )
-                        )
-
-                        continue
-                    }
-
-                    val key = normalize(name)
-
-                    ucrtImports.putIfAbsent(
-                        key,
-                        UcrtImportInfo(
-                            name = name,
-                            registered = UcrtBaseRegistry.find(name)
-                        )
-                    )
-                }
-            }
-
-            val ucrtFunctions = ucrtImports.values.toList()
-
-            val ucrtRegistered = ucrtFunctions.count {
-                it.registered != null
-            }
-
-            val ucrtUnregistered = ucrtFunctions.count {
-                it.registered == null
-            }
-
-            val ucrtIdentified = ucrtFunctions.count {
-                it.registered?.status ==
-                    UcrtFunctionStatus.IDENTIFIED
-            }
-
-            val ucrtPlanned = ucrtFunctions.count {
-                it.registered?.status ==
-                    UcrtFunctionStatus.PLANNED
-            }
-
-            val ucrtImplemented = ucrtFunctions.count {
-                it.registered?.status ==
-                    UcrtFunctionStatus.IMPLEMENTED
-            }
-
-            val ucrtUnsupported = ucrtFunctions.count {
-                it.registered?.status ==
-                    UcrtFunctionStatus.UNSUPPORTED
+                ucrtImports[key] = UcrtImportInfo(
+                    name = key,
+                    registered = symbol?.let {
+                        UcrtBaseRegistry.find(it)
+                    },
+                    direct = previous?.direct == true ||
+                        !result.forwarded,
+                    forwarded = previous?.forwarded == true ||
+                        result.forwarded
+                )
             }
 
             var present = 0
@@ -806,6 +774,8 @@ object GameLibraryInspector {
                             function.ordinal
                         )
 
+                        recordUcrt(result)
+
                         totals[result.status] =
                             count(result.status) + 1
 
@@ -859,6 +829,36 @@ object GameLibraryInspector {
 
             val totalFunctions = totals.values.sum()
             val pending = totalFunctions - resolved
+
+            // Estatísticas calculadas após a análise das cadeias.
+            val ucrtFunctions = ucrtImports.values.toList()
+
+            val ucrtRegistered = ucrtFunctions.count {
+                it.registered != null
+            }
+
+            val ucrtUnregistered = ucrtFunctions.count {
+                it.registered == null
+            }
+
+            val ucrtIdentified = ucrtFunctions.count {
+                it.registered?.status == UcrtFunctionStatus.IDENTIFIED
+            }
+
+            val ucrtPlanned = ucrtFunctions.count {
+                it.registered?.status == UcrtFunctionStatus.PLANNED
+            }
+
+            val ucrtImplemented = ucrtFunctions.count {
+                it.registered?.status == UcrtFunctionStatus.IMPLEMENTED
+            }
+
+            val ucrtUnsupported = ucrtFunctions.count {
+                it.registered?.status == UcrtFunctionStatus.UNSUPPORTED
+            }
+
+            val ucrtDirect = ucrtFunctions.count { it.direct }
+            val ucrtForwarded = ucrtFunctions.count { it.forwarded }
 
             val report = buildString {
 
@@ -933,16 +933,12 @@ object GameLibraryInspector {
                 appendLine("DLLs ilegíveis: $unreadable")
                 appendLine("DLLs incompatíveis: $incompatible")
 
-                // Nova seção integrada ao UcrtBaseRegistry.
                 appendLine()
                 appendLine("REGISTRO UCRTBASE")
                 appendLine("----------------------------------------")
-
-                appendLine(
-                    "Funções distintas importadas: " +
-                        ucrtFunctions.size
-                )
-
+                appendLine("Funções distintas: ${ucrtFunctions.size}")
+                appendLine("Importadas diretamente: $ucrtDirect")
+                appendLine("Encontradas por encaminhamento: $ucrtForwarded")
                 appendLine("Cadastradas: $ucrtRegistered")
                 appendLine("Não cadastradas: $ucrtUnregistered")
                 appendLine("Identificadas: $ucrtIdentified")
@@ -951,58 +947,48 @@ object GameLibraryInspector {
                 appendLine("Não suportadas: $ucrtUnsupported")
 
                 appendLine()
+                appendLine("FUNÇÕES UCRTBASE")
 
                 if (ucrtFunctions.isEmpty()) {
-
                     appendLine(
-                        "Nenhuma importação direta da UCRTBASE fornecida."
+                        "  Nenhum destino UCRTBASE identificado."
                     )
+                }
 
-                } else {
+                for (item in ucrtFunctions.sortedBy { it.name }) {
 
-                    appendLine("FUNÇÕES CADASTRADAS")
+                    val origin = when {
+                        item.direct && item.forwarded ->
+                            "DIRETA E ENCAMINHADA"
 
-                    val registered = ucrtFunctions
-                        .filter { it.registered != null }
-                        .sortedBy { normalize(it.name) }
+                        item.forwarded -> "ENCAMINHADA"
 
-                    if (registered.isEmpty()) {
-                        appendLine("  Nenhuma.")
+                        else -> "DIRETA"
                     }
 
-                    for (item in registered) {
+                    val registered = item.registered
 
-                        val function = item.registered ?: continue
+                    if (registered == null) {
 
                         appendLine(
-                            "  ${item.name} | " +
-                                "${ucrtStatusLabel(function.status)} | " +
-                                "${function.priority} | " +
-                                function.category
+                            "  ${item.name} | $origin | NÃO CADASTRADA"
                         )
-                    }
 
-                    appendLine()
-                    appendLine("FUNÇÕES NÃO CADASTRADAS")
+                    } else {
 
-                    val unregistered = ucrtFunctions
-                        .filter { it.registered == null }
-                        .sortedBy { normalize(it.name) }
-
-                    if (unregistered.isEmpty()) {
-                        appendLine("  Nenhuma.")
-                    }
-
-                    for (item in unregistered) {
-                        appendLine("  ${item.name}")
+                        appendLine(
+                            "  ${item.name} | $origin | " +
+                                "${ucrtStatusLabel(registered.status)} | " +
+                                "${registered.priority} | " +
+                                registered.category
+                        )
                     }
                 }
 
                 appendLine()
-
                 appendLine(
-                    "Observação: cadastro não comprova implementação " +
-                        "ou compatibilidade em execução."
+                    "Observação: destinos encaminhados são identificados " +
+                        "estaticamente. Cadastro não comprova execução."
                 )
 
                 appendLine()
