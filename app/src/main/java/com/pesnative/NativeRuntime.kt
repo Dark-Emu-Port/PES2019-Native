@@ -1,4 +1,3 @@
-
 package com.pesnative
 
 object NativeRuntime {
@@ -64,6 +63,12 @@ object NativeRuntime {
     private external fun nativeMemoryLeakReport(): String
 
     private external fun nativeRuntimeStabilityReport(): String
+
+    // ==================================================
+    // JNI: COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    // ==================================================
+
+    private external fun nativeWindowsMemoryReport(): String
 
     // ==================================================
     // JNI: GERENCIADOR DE MEMÓRIA
@@ -383,6 +388,27 @@ object NativeRuntime {
             "Função JNI indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste de estabilidade: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    // ==================================================
+
+    fun testWindowsMemoryCompatibility(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+            nativeWindowsMemoryReport()
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI indisponível para compatibilidade de memória Windows: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste de compatibilidade de memória Windows: ${e.message}"
         }
     }
 
