@@ -4,6 +4,17 @@ package com.pesnative
 object NativeRuntime {
 
     // ==================================================
+    // ESTADOS DAS TAREFAS NATIVAS
+    // ==================================================
+
+    const val TASK_NOT_FOUND = -1
+    const val TASK_PENDING = 0
+    const val TASK_RUNNING = 1
+    const val TASK_COMPLETED = 2
+    const val TASK_CANCELLED = 3
+    const val TASK_PAUSED = 4
+
+    // ==================================================
     // ESTADO DO RUNTIME
     // ==================================================
 
@@ -16,7 +27,10 @@ object NativeRuntime {
     data class RuntimeInfo(
         val state: RuntimeState,
         val message: String,
-        val nativeInfo: String = ""
+        val nativeInfo: String = "",
+        val libraryName: String = "pesnative",
+        val architecture: String =
+            System.getProperty("os.arch") ?: "desconhecida"
     )
 
     private const val LIBRARY_NAME = "pesnative"
@@ -171,7 +185,8 @@ object NativeRuntime {
             return RuntimeInfo(
                 state = runtimeState,
                 message = "Runtime nativo carregado.",
-                nativeInfo = nativeInfo
+                nativeInfo = nativeInfo,
+                libraryName = LIBRARY_NAME
             )
         }
 
@@ -187,7 +202,8 @@ object NativeRuntime {
             RuntimeInfo(
                 state = RuntimeState.LOADED,
                 message = "Biblioteca nativa carregada e JNI funcionando.",
-                nativeInfo = nativeInfo
+                nativeInfo = nativeInfo,
+                libraryName = LIBRARY_NAME
             )
 
         } catch (e: UnsatisfiedLinkError) {
@@ -198,7 +214,8 @@ object NativeRuntime {
 
             RuntimeInfo(
                 state = RuntimeState.ERROR,
-                message = errorMessage
+                message = errorMessage,
+                libraryName = LIBRARY_NAME
             )
 
         } catch (e: SecurityException) {
@@ -209,7 +226,8 @@ object NativeRuntime {
 
             RuntimeInfo(
                 state = RuntimeState.ERROR,
-                message = errorMessage
+                message = errorMessage,
+                libraryName = LIBRARY_NAME
             )
 
         } catch (e: Exception) {
@@ -220,7 +238,8 @@ object NativeRuntime {
 
             RuntimeInfo(
                 state = RuntimeState.ERROR,
-                message = errorMessage
+                message = errorMessage,
+                libraryName = LIBRARY_NAME
             )
         }
     }
@@ -243,6 +262,8 @@ object NativeRuntime {
 
         return try {
             nativeGetInfo()
+        } catch (e: UnsatisfiedLinkError) {
+            "Erro JNI ao consultar informações: ${e.message}"
         } catch (e: Exception) {
             "Erro ao consultar informações: ${e.message}"
         }
@@ -260,10 +281,20 @@ object NativeRuntime {
         return errorMessage
     }
 
+    fun getLibraryName(): String {
+        return LIBRARY_NAME
+    }
+
+    fun getArchitecture(): String {
+        return System.getProperty("os.arch") ?: "desconhecida"
+    }
+
     @Synchronized
     fun resetStatus() {
+
         // Não descarrega a biblioteca já carregada.
         // Apenas limpa o estado de diagnóstico.
+
         if (runtimeState != RuntimeState.LOADED) {
             runtimeState = RuntimeState.UNINITIALIZED
         }
@@ -285,9 +316,9 @@ object NativeRuntime {
 
         return try {
             nativeTestMemory()
-        } catch (e: Exception) {
-            false
         } catch (e: UnsatisfiedLinkError) {
+            false
+        } catch (e: Exception) {
             false
         }
     }
@@ -371,6 +402,8 @@ object NativeRuntime {
 
         return try {
             nativeAllocate(size)
+        } catch (e: UnsatisfiedLinkError) {
+            0L
         } catch (e: Exception) {
             0L
         }
@@ -384,6 +417,8 @@ object NativeRuntime {
 
         return try {
             nativeFree(address)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -395,6 +430,8 @@ object NativeRuntime {
 
         return try {
             nativeGetAllocatedBytes()
+        } catch (e: UnsatisfiedLinkError) {
+            0L
         } catch (e: Exception) {
             0L
         }
@@ -406,6 +443,8 @@ object NativeRuntime {
 
         return try {
             nativeGetAllocationCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -417,6 +456,8 @@ object NativeRuntime {
 
         return try {
             nativeFreeAll()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -445,6 +486,8 @@ object NativeRuntime {
                 size,
                 seed
             )
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -469,6 +512,8 @@ object NativeRuntime {
                 size,
                 seed
             )
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -488,6 +533,8 @@ object NativeRuntime {
 
         return try {
             nativeCreateThread()
+        } catch (e: UnsatisfiedLinkError) {
+            -1
         } catch (e: Exception) {
             -1
         }
@@ -501,6 +548,8 @@ object NativeRuntime {
 
         return try {
             nativeStopThread(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -512,6 +561,8 @@ object NativeRuntime {
 
         return try {
             nativeStopAllThreads()
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -525,6 +576,8 @@ object NativeRuntime {
 
         return try {
             nativeIsThreadRunning(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -538,6 +591,8 @@ object NativeRuntime {
 
         return try {
             nativeGetThreadIterations(id)
+        } catch (e: UnsatisfiedLinkError) {
+            0L
         } catch (e: Exception) {
             0L
         }
@@ -549,6 +604,8 @@ object NativeRuntime {
 
         return try {
             nativeGetThreadCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -560,6 +617,8 @@ object NativeRuntime {
 
         return try {
             nativeGetTotalThreadIterations()
+        } catch (e: UnsatisfiedLinkError) {
+            0L
         } catch (e: Exception) {
             0L
         }
@@ -577,6 +636,8 @@ object NativeRuntime {
 
         return try {
             nativeRequestSumTask(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -599,9 +660,24 @@ object NativeRuntime {
                 id,
                 limit
             )
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
+    }
+
+    // Compatibilidade com chamadas do MainActivity.
+
+    fun requestSumTaskWithLimit(
+        id: Int,
+        limit: Long
+    ): Boolean {
+
+        return requestSumTask(
+            id = id,
+            limit = limit
+        )
     }
 
     fun getSumTaskResult(id: Int): Long {
@@ -612,6 +688,8 @@ object NativeRuntime {
 
         return try {
             nativeGetSumTaskResult(id)
+        } catch (e: UnsatisfiedLinkError) {
+            -2L
         } catch (e: Exception) {
             -2L
         }
@@ -624,26 +702,30 @@ object NativeRuntime {
     fun enqueueSumTask(limit: Long): Int {
 
         if (!isLoaded() || limit <= 0L) {
-            return -1
+            return TASK_NOT_FOUND
         }
 
         return try {
             nativeEnqueueSumTask(limit)
+        } catch (e: UnsatisfiedLinkError) {
+            TASK_NOT_FOUND
         } catch (e: Exception) {
-            -1
+            TASK_NOT_FOUND
         }
     }
 
     fun getTaskState(id: Int): Int {
 
         if (!isLoaded() || id <= 0) {
-            return -1
+            return TASK_NOT_FOUND
         }
 
         return try {
             nativeGetTaskState(id)
+        } catch (e: UnsatisfiedLinkError) {
+            TASK_NOT_FOUND
         } catch (e: Exception) {
-            -1
+            TASK_NOT_FOUND
         }
     }
 
@@ -655,6 +737,8 @@ object NativeRuntime {
 
         return try {
             nativeGetTaskResult(id)
+        } catch (e: UnsatisfiedLinkError) {
+            -2L
         } catch (e: Exception) {
             -2L
         }
@@ -666,6 +750,8 @@ object NativeRuntime {
 
         return try {
             nativeGetTaskCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -677,6 +763,8 @@ object NativeRuntime {
 
         return try {
             nativeGetPendingTaskCount()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -688,6 +776,8 @@ object NativeRuntime {
 
         return try {
             nativeClearFinishedTasks()
+        } catch (e: UnsatisfiedLinkError) {
+            0
         } catch (e: Exception) {
             0
         }
@@ -705,6 +795,8 @@ object NativeRuntime {
 
         return try {
             nativePauseTask(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -718,6 +810,8 @@ object NativeRuntime {
 
         return try {
             nativeResumeTask(id)
+        } catch (e: UnsatisfiedLinkError) {
+            false
         } catch (e: Exception) {
             false
         }
@@ -731,6 +825,8 @@ object NativeRuntime {
 
         return try {
             nativeGetTaskProgress(id)
+        } catch (e: UnsatisfiedLinkError) {
+            -1L
         } catch (e: Exception) {
             -1L
         }
@@ -771,7 +867,7 @@ object NativeRuntime {
     fun isWorkerRunning(): Boolean {
 
         return legacyWorkerId > 0 &&
-                isNativeThreadRunning(legacyWorkerId)
+            isNativeThreadRunning(legacyWorkerId)
     }
 
     fun getWorkerIterations(): Long {
