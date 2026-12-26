@@ -23,6 +23,7 @@
 #include "PeLoader.h"
 #include "MemoryRuntimeTest.h"
 #include "MemoryLeakTest.h"
+#include "WindowsMemoryCompat.h"
 
 // ==================================================
 // GERENCIADOR DE MEMÓRIA
@@ -297,7 +298,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Carregamento PE por descritor: Ativo\n"
         "Teste de memoria UCRTBASE: Integrado\n"
         "Teste de ciclos de memoria: Integrado\n"
-        "Teste de estabilidade: Integrado"
+        "Teste de estabilidade: Integrado\n"
+        "Compatibilidade de memoria Windows: Integrada"
     );
 }
 
@@ -1376,6 +1378,30 @@ Java_com_pesnative_NativeRuntime_nativeRuntimeStabilityReport(
     } catch (...) {
         return env->NewStringUTF(
                 "ERRO: falha inesperada no runtime."
+        );
+    }
+}
+
+// ==================================================
+// JNI: COMPATIBILIDADE DE MEMÓRIA WINDOWS
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeWindowsMemoryReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report = peswin::testReport();
+        return env->NewStringUTF(report.c_str());
+
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste de memoria Windows."
+        );
+
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada na compatibilidade Windows."
         );
     }
 }
