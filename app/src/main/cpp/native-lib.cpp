@@ -292,7 +292,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Cancelamento no encerramento: Ativo\n"
         "Pausa e retomada: Ativas\n"
         "Progresso de tarefas: Ativo\n"
-        "Carregador PE: Integrado"
+        "Carregador PE: Integrado\n"
+        "Carregamento PE por descritor: Ativo"
     );
 }
 
@@ -896,11 +897,10 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskProgress(
 }
 
 // ==================================================
-// NOVO: JNI DO CARREGADOR PE
+// JNI: CARREGADOR PE POR BYTEARRAY
 // ==================================================
 
-// Recebe os bytes do arquivo selecionado no Android.
-// O teste apenas valida e mapeia a imagem PE em memória.
+// Teste antigo: mantém o limite de 64 MiB.
 // Não executa o entry point nem instruções x86-64.
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -928,7 +928,6 @@ Java_com_pesnative_PeLoader_nativeTest(
     );
 
     if (bytes == nullptr) {
-        // A JVM pode ter sinalizado falta de memoria.
         return nullptr;
     }
 
@@ -948,6 +947,42 @@ Java_com_pesnative_PeLoader_nativeTest(
     env->ReleaseByteArrayElements(
             fileBytes, bytes, JNI_ABORT
     );
+
+    return env->NewStringUTF(report.c_str());
+}
+
+// ==================================================
+// NOVO: JNI DO CARREGADOR PE POR DESCRITOR
+// ==================================================
+
+// O Kotlin mantém o ParcelFileDescriptor aberto durante
+// esta chamada e fecha o descritor ao terminar.
+//
+// O carregador lê o arquivo por partes, sem criar um
+// ByteArray com o executável inteiro.
+//
+// Não executa o código x86-64 do programa Windows.
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_PeLoader_nativeTestFd(
+        JNIEnv* env, jobject, jint fd) {
+
+    if (fd < 0) {
+        return env->NewStringUTF(
+                "RESULTADO: NAO CARREGADO\n"
+                "Descritor de arquivo invalido."
+        );
+    }
+
+    std::string report;
+
+    try {
+        report = testPeLoadFd(fd);
+    } catch (const std::exception& e) {
+        report = std::string("ERRO NO PE LOADER: ") + e.what();
+    } catch (...) {
+        report = "ERRO: falha inesperada no PE Loader.";
+    }
 
     return env->NewStringUTF(report.c_str());
 }
