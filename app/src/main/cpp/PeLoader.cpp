@@ -28,6 +28,13 @@ constexpr std::size_t CHUNK_SIZE =
 constexpr uint32_t SECTION_EXECUTE =
         0x20000000U;
 
+constexpr uint64_t ORDINAL_FLAG =
+        0x8000000000000000ULL;
+
+constexpr std::size_t MAX_IMPORT_DLLS = 4096;
+constexpr std::size_t MAX_IMPORT_FUNCTIONS = 65536;
+constexpr std::size_t MAX_IMPORT_NAME = 4096;
+
 // ==================================================
 // ESTRUTURAS E FUNCOES AUXILIARES
 // ==================================================
@@ -40,6 +47,19 @@ struct Section {
     uint32_t rawSize;
     uint32_t virtualSize;
     uint32_t characteristics;
+};
+
+struct ImportResult {
+    bool ok = true;
+    bool present = false;
+
+    std::size_t dllCount = 0;
+    std::size_t functionCount = 0;
+    std::size_t namedCount = 0;
+    std::size_t ordinalCount = 0;
+
+    std::string error;
+    std::string details;
 };
 
 using Reader = std::function<bool(
@@ -67,6 +87,11 @@ uint32_t u32(const unsigned char* p) {
            (uint32_t(p[3]) << 24);
 }
 
+uint64_t u64(const unsigned char* p) {
+    return uint64_t(u32(p)) |
+           (uint64_t(u32(p + 4)) << 32);
+}
+
 std::string fail(const char* reason) {
     return std::string("RESULTADO: NAO CARREGADO\n")
             + reason;
@@ -82,7 +107,6 @@ std::string sectionName(const unsigned char* p) {
     for (unsigned i = 0; i < 8 && p[i] != 0; ++i) {
         const unsigned char c = p[i];
 
-        // Mantem o relatorio seguro para JNI.
         name += (c >= 32 && c <= 126)
                 ? static_cast<char>(c)
                 : '?';
@@ -186,6 +210,221 @@ bool verifyZeroFill(
 }
 
 // ==================================================
+// LEITURA DE NOMES NA IMAGEM PE
+// ==================================================
+
+bool readImageString(
+        const unsigned char* image,
+        std::size_t imageSize,
+        std::size_t rva,
+        std::string& result) {
+
+    result.clear();
+
+    if (!image || rva >= imageSize)
+        return false;
+
+    const std::size_t limit = std::min(
+            MAX_IMPORT_NAME,
+            imageSize - rva
+    );
+
+    for (std::size_t i = 0; i < limit; ++i) {
+        const unsigned char c = image[rva + i];
+
+        if (c == 0)
+            return !result.empty();
+
+        // Mantem a saida compativel com JNI.
+        result += (c >= 32 && c <= 126)
+                ? static_cast<char>(c)
+                : '?';
+    }
+
+    return false;
+}
+
+// ==================================================
+// VALIDACAO DAS IMPORTACOES PE32+
+// ==================================================
+
+ImportResult verifyImports(
+        const unsigned char* image,
+        std::size_t imageSize,
+        uint32_t importRva,
+        uint32_t importSize) {
+
+    ImportResult result;
+    std::ostringstream details;
+
+    auto reject = [&](const char* reason) {
+        result.ok = false;
+        result.error = reason;
+        result.details = details.str();
+        return result;
+    };
+
+    if (importRva == 0 && importSize == 0) {
+        return result;
+    }
+
+    result.present = true;
+
+    if (!importRva ||
+        importSize < 20 ||
+        !fits(importRva, importSize, imageSize)) {
+        return reject(
+                "Diretorio de importacoes invalido."
+        );
+    }
+
+    const std::size_t directoryEnd =
+            std::size_t(importRva) + importSize;
+
+    std::size_t descriptor = importRva;
+    bool descriptorEndFound = false;
+
+    while (fits(descriptor, 20, directoryEnd)) {
+        const unsigned char* d = image + descriptor;
+
+        const uint32_t originalThunk = u32(d);
+        const uint32_t timestamp = u32(d + 4);
+        const uint32_t forwarder = u32(d + 8);
+        const uint32_t nameRva = u32(d + 12);
+        const uint32_t firstThunk = u32(d + 16);
+
+        // O descritor final possui todos os campos zerados.
+        if (originalThunk == 0 &&
+            timestamp == 0 &&
+            forwarder == 0 &&
+            nameRva == 0 &&
+            firstThunk == 0) {
+
+            descriptorEndFound = true;
+            break;
+        }
+
+        if (result.dllCount >= MAX_IMPORT_DLLS)
+            return reject("Limite de DLLs excedido.");
+
+        if (!nameRva || !firstThunk)
+            return reject("Descritor de DLL invalido.");
+
+        std::string dllName;
+
+        if (!readImageString(
+                image,
+                imageSize,
+                nameRva,
+                dllName)) {
+            return reject("Nome de DLL invalido.");
+        }
+
+        // OriginalFirstThunk e a tabela de consulta.
+        // Se ausente, usamos FirstThunk antes de qualquer
+        // resolucao de importacoes.
+        const std::size_t lookupRva =
+                originalThunk ? originalThunk : firstThunk;
+
+        std::size_t index = 0;
+        std::size_t dllNamed = 0;
+        std::size_t dllOrdinal = 0;
+
+        while (true) {
+            const std::size_t offset = index * 8ULL;
+
+            const std::size_t lookup =
+                    lookupRva + offset;
+
+            const std::size_t iat =
+                    std::size_t(firstThunk) + offset;
+
+            if (!fits(lookup, 8, imageSize) ||
+                !fits(iat, 8, imageSize)) {
+                return reject(
+                        "Tabela de importacoes fora da imagem."
+                );
+            }
+
+            const uint64_t thunk = u64(image + lookup);
+
+            if (thunk == 0)
+                break;
+
+            if (result.functionCount >=
+                MAX_IMPORT_FUNCTIONS) {
+                return reject(
+                        "Limite de funcoes excedido."
+                );
+            }
+
+            if ((thunk & ORDINAL_FLAG) != 0) {
+                // Em PE32+, o ordinal ocupa os 16 bits baixos.
+                if ((thunk & ~(ORDINAL_FLAG |
+                               0xFFFFULL)) != 0) {
+                    return reject("Ordinal invalido.");
+                }
+
+                ++dllOrdinal;
+                ++result.ordinalCount;
+            } else {
+                // O valor deve representar um RVA de
+                // IMAGE_IMPORT_BY_NAME.
+                if (thunk > 0xFFFFFFFFULL)
+                    return reject("RVA de funcao invalido.");
+
+                const std::size_t nameOffset =
+                        static_cast<std::size_t>(thunk);
+
+                // Dois bytes de Hint, seguidos pelo nome.
+                if (!nameOffset ||
+                    !fits(nameOffset, 3, imageSize)) {
+                    return reject(
+                            "Importacao por nome invalida."
+                    );
+                }
+
+                std::string functionName;
+
+                if (!readImageString(
+                        image,
+                        imageSize,
+                        nameOffset + 2,
+                        functionName)) {
+                    return reject(
+                            "Nome de funcao invalido."
+                    );
+                }
+
+                ++dllNamed;
+                ++result.namedCount;
+            }
+
+            ++result.functionCount;
+            ++index;
+        }
+
+        ++result.dllCount;
+
+        details << dllName
+                << " | Funcoes: " << index
+                << " | Nome: " << dllNamed
+                << " | Ordinal: " << dllOrdinal
+                << "\n";
+
+        descriptor += 20;
+    }
+
+    if (!descriptorEndFound)
+        return reject(
+                "Descritor final de importacoes ausente."
+        );
+
+    result.details = details.str();
+    return result;
+}
+
+// ==================================================
 // CARREGAMENTO E TESTE DE INTEGRIDADE
 // ==================================================
 
@@ -213,7 +452,9 @@ std::string loadImage(const Reader& read,
     }
 
     if (u16(coff + 4) != 0x8664) {
-        return fail("O teste exige um executavel AMD64.");
+        return fail(
+                "O teste exige um executavel AMD64."
+        );
     }
 
     const unsigned count = u16(coff + 6);
@@ -244,11 +485,57 @@ std::string loadImage(const Reader& read,
         headers > size ||
         !fits(table, count * 40ULL, headers) ||
         (entry != 0 && entry >= imageSize)) {
-        return fail("Dimensoes ou tabela de secoes invalidas.");
+        return fail(
+                "Dimensoes ou tabela de secoes invalidas."
+        );
     }
 
     if (imageSize > IMAGE_LIMIT) {
-        return fail("Imagem PE acima do limite de 384 MiB.");
+        return fail(
+                "Imagem PE acima do limite de 384 MiB."
+        );
+    }
+
+    // ==================================================
+    // DIRETORIO DE IMPORTACOES NO PE32+
+    // ==================================================
+
+    uint32_t importRva = 0;
+    uint32_t importSize = 0;
+
+    // NumberOfRvaAndSizes: offset 108.
+    // DataDirectory[1]: offset 120.
+    if (optSize >= 112) {
+        unsigned char directoryInfo[4];
+
+        if (!read(opt + 108, directoryInfo, 4))
+            return fail(
+                    "Falha ao ler diretorios PE."
+            );
+
+        const uint32_t directoryCount =
+                u32(directoryInfo);
+
+        if (directoryCount > (optSize - 112) / 8)
+            return fail(
+                    "Tabela de diretorios PE invalida."
+            );
+
+        if (directoryCount >= 2) {
+            unsigned char importDirectory[8];
+
+            if (!read(
+                    opt + 120,
+                    importDirectory,
+                    sizeof(importDirectory))) {
+                return fail(
+                        "Falha ao ler diretorio de importacoes."
+                );
+            }
+
+            importRva = u32(importDirectory);
+            importSize = u32(importDirectory + 4);
+        }
     }
 
     std::vector<Section> sections;
@@ -262,7 +549,9 @@ std::string loadImage(const Reader& read,
         unsigned char s[40];
 
         if (!read(table + i * 40ULL, s, sizeof(s)))
-            return fail("Falha ao ler tabela de secoes.");
+            return fail(
+                    "Falha ao ler tabela de secoes."
+            );
 
         Section section{
             sectionName(s),
@@ -292,7 +581,9 @@ std::string loadImage(const Reader& read,
                     uint64_t(previous.rva) + prevSpan &&
                 uint64_t(previous.rva) <
                     uint64_t(section.rva) + span) {
-                return fail("Secoes virtuais sobrepostas.");
+                return fail(
+                        "Secoes virtuais sobrepostas."
+                );
             }
         }
 
@@ -303,8 +594,6 @@ std::string loadImage(const Reader& read,
     // ALOCACAO DA IMAGEM
     // ==================================================
 
-    // A inicializacao com () preenche toda a imagem
-    // com zeros antes da copia dos dados.
     std::unique_ptr<unsigned char[]> image(
             new (std::nothrow)
             unsigned char[imageSize]()
@@ -314,7 +603,9 @@ std::string loadImage(const Reader& read,
         return fail("Falha ao reservar memoria.");
 
     if (!readChunks(read, 0, image.get(), headers)) {
-        return fail("Falha ao copiar cabecalhos.");
+        return fail(
+                "Falha ao copiar cabecalhos."
+        );
     }
 
     unsigned copied = 0;
@@ -332,7 +623,9 @@ std::string loadImage(const Reader& read,
                 s.rawOffset,
                 image.get() + s.rva,
                 s.rawSize)) {
-            return fail("Falha ao copiar dados de secao.");
+            return fail(
+                    "Falha ao copiar dados de secao."
+            );
         }
 
         ++copied;
@@ -429,12 +722,21 @@ std::string loadImage(const Reader& read,
     // PONTO DE ENTRADA
     // ==================================================
 
-    // Entry RVA zero indica ausencia de entry point.
-    // Nao e considerado falha de integridade da copia.
     if (entry != 0 &&
         (!entryFound || !entryExecutable)) {
         integrityOk = false;
     }
+
+    // ==================================================
+    // IMPORTACOES NA IMAGEM CARREGADA
+    // ==================================================
+
+    ImportResult imports = verifyImports(
+            image.get(),
+            imageSize,
+            importRva,
+            importSize
+    );
 
     // ==================================================
     // LIBERACAO DA IMAGEM
@@ -481,12 +783,51 @@ std::string loadImage(const Reader& read,
                << "\n";
     }
 
+    report << "\nVALIDACAO DAS IMPORTACOES\n"
+           << "----------------------------------------\n"
+           << "Diretorio presente: "
+           << (imports.present ? "SIM" : "NAO")
+           << "\n";
+
+    if (imports.present) {
+        report << "Import RVA: 0x"
+               << std::hex << importRva << std::dec
+               << "\nTamanho: " << importSize
+               << " bytes\n"
+               << "DLLs: " << imports.dllCount
+               << "\nFuncoes: " << imports.functionCount
+               << "\nPor nome: " << imports.namedCount
+               << "\nPor ordinal: " << imports.ordinalCount
+               << "\n\n"
+               << imports.details;
+    }
+
+    if (!imports.ok) {
+        report << "\nErro: " << imports.error << "\n";
+    }
+
+    report << "Importacoes: "
+           << (!imports.ok
+               ? "REPROVADAS"
+               : (imports.present
+                  ? "APROVADAS"
+                  : "NAO APLICAVEL"))
+           << "\n\n";
+
     report << "Memoria liberada: SIM\n"
            << "Execucao: NAO\n"
-           << "Resultado: "
-           << (integrityOk
-               ? "INTEGRIDADE APROVADA"
-               : "INTEGRIDADE REPROVADA");
+           << "Resultado: ";
+
+    if (!integrityOk) {
+        report << "INTEGRIDADE REPROVADA";
+    } else if (!imports.ok) {
+        report << "IMPORTACOES REPROVADAS";
+    } else if (!imports.present) {
+        report << "INTEGRIDADE APROVADA / "
+                  "IMPORTACOES NAO APLICAVEIS";
+    } else {
+        report << "INTEGRIDADE E IMPORTACOES APROVADAS";
+    }
 
     return report.str();
 }
@@ -536,7 +877,9 @@ std::string testPeLoadFd(int fd) {
     }
 
     if (uint64_t(info.st_size) > FILE_LIMIT) {
-        return fail("Arquivo acima do limite de 512 MiB.");
+        return fail(
+                "Arquivo acima do limite de 512 MiB."
+        );
     }
 
     const auto size =
