@@ -5907,38 +5907,17 @@ class MainActivity : Activity() {
 
     private fun runPeLoaderTest(name: String, document: Uri) {
         if (analyzing) return
-        startLoading("Teste do carregador PE", "Arquivo: $name\n\nValidando e mapeando a imagem PE, sem executar o jogo.")
+        startLoading("Teste do carregador PE", "Arquivo: $name\n\nValidando a imagem PE, sem executar o jogo.")
         val resolver = applicationContext.contentResolver
         Thread {
             val report = try {
-                val limit = 64 * 1024 * 1024
-                val sizeColumn = arrayOf(android.provider.DocumentsContract.Document.COLUMN_SIZE)
-                val size = resolver.query(document, sizeColumn, null, null, null)?.use { c ->
-                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
-                } ?: -1L
-                if (size > limit.toLong()) {
-                    "Arquivo: $name\nTamanho: $size bytes\n" +
-                    "TESTE NÃO EXECUTADO: limite de entrada de 64 MB excedido."
-                } else {
-                    val input = resolver.openInputStream(document)
-                        ?: throw IllegalStateException("Não foi possível abrir o arquivo.")
-                    val bytes = input.use { stream ->
-                        val output = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val count = stream.read(buffer)
-                            if (count < 0) break
-                            if (count == 0) continue
-                            if (output.size().toLong() + count > limit.toLong()) {
-                                throw IllegalArgumentException("Arquivo excede o limite de 64 MB.")
-                            }
-                            output.write(buffer, 0, count)
-                        }
-                        output.toByteArray()
-                    }
+                val descriptor = resolver.openFileDescriptor(document, "r")
+                    ?: throw IllegalStateException("Não foi possível abrir o arquivo.")
+                descriptor.use { pfd ->
                     "PES 2019 NATIVE\nTESTE DO CARREGADOR PE\n" +
                     "========================================\n" +
-                    "Arquivo: $name\nEntrada: ${bytes.size} bytes\n\n" + PeLoader.test(bytes)
+                    "Arquivo: $name\nModo: descritor de arquivo (FD)\n\n" +
+                    PeLoader.testFile(pfd.fd)
                 }
             } catch (e: Exception) {
                 "ERRO NO TESTE DO CARREGADOR PE\nArquivo: $name\n${e.message ?: "Erro desconhecido."}"
