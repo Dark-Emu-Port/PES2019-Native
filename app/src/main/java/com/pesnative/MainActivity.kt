@@ -5908,17 +5908,12 @@ class MainActivity : Activity() {
     private fun runPeLoaderTest(name: String, document: Uri) {
         if (analyzing) return
         startLoading("Teste do carregador PE", "Arquivo: $name\n\nValidando a imagem PE, sem executar o jogo.")
-        val resolver = applicationContext.contentResolver
+        val ctx = applicationContext
         Thread {
             val report = try {
-                val descriptor = resolver.openFileDescriptor(document, "r")
-                    ?: throw IllegalStateException("Não foi possível abrir o arquivo.")
-                descriptor.use { pfd ->
-                    "PES 2019 NATIVE\nTESTE DO CARREGADOR PE\n" +
+                "PES 2019 NATIVE\nTESTE DO CARREGADOR PE\n" +
                     "========================================\n" +
-                    "Arquivo: $name\nModo: descritor de arquivo (FD)\n\n" +
-                    PeLoader.testFile(pfd.fd)
-                }
+                    "Arquivo: $name\n\n" + PeLoader.testFile(ctx, document)
             } catch (e: Exception) {
                 "ERRO NO TESTE DO CARREGADOR PE\nArquivo: $name\n${e.message ?: "Erro desconhecido."}"
             } catch (e: LinkageError) {
