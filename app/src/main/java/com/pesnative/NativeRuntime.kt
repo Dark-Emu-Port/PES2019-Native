@@ -55,6 +55,7 @@ object NativeRuntime {
 
             message =
                 "Biblioteca nativa carregada e JNI funcionando."
+
             state = RuntimeState.LOADED
 
         } catch (e: UnsatisfiedLinkError) {
@@ -148,6 +149,42 @@ object NativeRuntime {
         } catch (e: Exception) {
             "PES 2019 NATIVE\n" +
                     "TESTE DE MEMÓRIA DO RUNTIME\n" +
+                    "========================================\n" +
+                    "Erro durante o teste: " +
+                    (e.message ?: "Erro desconhecido")
+        }
+    }
+
+    // ==========================================
+    // TESTE DE VAZAMENTO DE MEMÓRIA
+    // ==========================================
+
+    private external fun nativeMemoryLeakReport(): String
+
+    /**
+     * Executa o teste nativo de vazamento de memória
+     * e retorna o relatório gerado pelo código C++.
+     */
+    fun testMemoryLeaks(): String {
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+            nativeMemoryLeakReport()
+
+        } catch (e: UnsatisfiedLinkError) {
+            "PES 2019 NATIVE\n" +
+                    "TESTE DE VAZAMENTO DE MEMÓRIA\n" +
+                    "========================================\n" +
+                    "Erro JNI: função nativa indisponível.\n" +
+                    (e.message ?: "Erro desconhecido")
+
+        } catch (e: Exception) {
+            "PES 2019 NATIVE\n" +
+                    "TESTE DE VAZAMENTO DE MEMÓRIA\n" +
                     "========================================\n" +
                     "Erro durante o teste: " +
                     (e.message ?: "Erro desconhecido")
