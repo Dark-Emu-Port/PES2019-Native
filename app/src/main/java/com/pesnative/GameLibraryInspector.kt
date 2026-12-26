@@ -15,6 +15,7 @@ object GameLibraryInspector {
     private const val MAX_SECTIONS = 96
     private const val MAX_EXPORTS = 100000
     private const val MAX_STRING = 512
+    private const val MAX_FORWARD_DEPTH = 32
 
     data class LibraryInfo(
         val name: String,
@@ -43,6 +44,24 @@ object GameLibraryInspector {
         val architecture: String,
         val names: Map<String, Export>,
         val ordinals: Map<Long, Export>
+    )
+
+    private enum class ResolutionStatus {
+        DIRECT,
+        FORWARDED,
+        SYSTEM,
+        MISSING_DLL,
+        MISSING_FUNCTION,
+        INVALID_DLL,
+        INCOMPATIBLE,
+        CYCLE,
+        DEPTH_LIMIT,
+        INVALID_FORWARDER
+    }
+
+    private data class Resolution(
+        val status: ResolutionStatus,
+        val path: String
     )
 
     private val windowsLibraries = setOf(
@@ -86,6 +105,7 @@ object GameLibraryInspector {
         treeUri: Uri
     ): Map<String, LibraryInfo> {
         val root = DocumentsContract.getTreeDocumentId(treeUri)
+
         val children = DocumentsContract
             .buildChildDocumentsUriUsingTree(treeUri, root)
 
@@ -115,7 +135,9 @@ object GameLibraryInspector {
                     .buildDocumentUriUsingTree(treeUri, id)
 
                 result[normalize(name)] = LibraryInfo(
-                    name, "Não analisada", uri
+                    name = name,
+                    architecture = "Não analisada",
+                    uri = uri
                 )
             }
         }
@@ -133,8 +155,8 @@ object GameLibraryInspector {
         private fun read(offset: Long, size: Int): ByteBuffer {
             require(
                 offset >= 0 && size > 0 &&
-                offset <= length &&
-                size.toLong() <= length - offset
+                    offset <= length &&
+                    size.toLong() <= length - offset
             ) { "Leitura fora dos limites da DLL." }
 
             val bytes = ByteArray(size)
@@ -161,7 +183,9 @@ object GameLibraryInspector {
             val section = sections.firstOrNull {
                 rva >= it.va &&
                     rva - it.va < it.rawSize
-            } ?: error("RVA não localizado: 0x${rva.toString(16)}")
+            } ?: error(
+                "RVA não localizado: 0x${rva.toString(16)}"
+            )
 
             val delta = rva - section.va
             require(size.toLong() <= section.rawSize - delta)
@@ -174,22 +198,31 @@ object GameLibraryInspector {
 
         private fun ascii(rva: Long): String {
             val bytes = ArrayList<Byte>()
+
             for (i in 0 until MAX_STRING) {
                 val value = at(rva + i, 1).get(0)
+
                 if (value == 0.toByte()) {
-                    return bytes.toByteArray().toString(Charsets.US_ASCII)
+                    return bytes.toByteArray()
+                        .toString(Charsets.US_ASCII)
                 }
+
                 bytes.add(value)
             }
+
             error("Texto de exportação sem terminador.")
         }
 
         fun parse(): ExportTable {
             val dos = read(0, 64)
-            require(u16(dos, 0) == 0x5A4D) { "MZ inválido." }
+
+            require(u16(dos, 0) == 0x5A4D) {
+                "MZ inválido."
+            }
 
             val peOffset = u32(dos, 0x3C)
             val coff = read(peOffset, 24)
+
             require(coff.getInt(0) == 0x00004550) {
                 "Assinatura PE inválida."
             }
@@ -203,16 +236,19 @@ object GameLibraryInspector {
 
             val optional = read(peOffset + 24, optionalSize)
             val magic = u16(optional, 0)
+
             require(magic == 0x10B || magic == 0x20B)
 
             headers = u32(optional, 60)
 
             val sectionTable = read(
-                peOffset + 24 + optionalSize, count * 40
+                peOffset + 24 + optionalSize,
+                count * 40
             )
 
             for (i in 0 until count) {
                 val base = i * 40
+
                 sections.add(
                     Section(
                         va = u32(sectionTable, base + 12),
@@ -231,7 +267,9 @@ object GameLibraryInspector {
 
             if (optionalSize < countOffset + 4 ||
                 u32(optional, countOffset) == 0L
-            ) return ExportTable(arch, names, ordinals)
+            ) {
+                return ExportTable(arch, names, ordinals)
+            }
 
             require(optionalSize >= directory + 8)
 
@@ -243,6 +281,7 @@ object GameLibraryInspector {
             }
 
             require(exportSize >= 40)
+
             val dir = at(exportRva, 40)
 
             val ordinalBase = u32(dir, 16)
@@ -252,29 +291,46 @@ object GameLibraryInspector {
             val namesRva = u32(dir, 32)
             val indexesRva = u32(dir, 36)
 
-            require(functionCount <= MAX_EXPORTS &&
-                nameCount <= MAX_EXPORTS
-            ) { "Limite de exportações excedido." }
+            require(
+                functionCount <= MAX_EXPORTS &&
+                    nameCount <= MAX_EXPORTS
+            ) {
+                "Limite de exportações excedido."
+            }
 
             val entries = mutableMapOf<Long, Export>()
 
             for (i in 0 until functionCount.toInt()) {
-                val rva = u32(at(functionsRva + i * 4L, 4), 0)
+                val rva = u32(
+                    at(functionsRva + i * 4L, 4), 0
+                )
+
                 if (rva == 0L) continue
 
                 val forwarder = if (
                     rva >= exportRva &&
                     rva - exportRva < exportSize
-                ) ascii(rva) else null
+                ) {
+                    ascii(rva)
+                } else {
+                    null
+                }
 
                 val entry = Export(rva, forwarder)
+
                 entries[i.toLong()] = entry
                 ordinals[ordinalBase + i] = entry
             }
 
             for (i in 0 until nameCount.toInt()) {
-                val nameRva = u32(at(namesRva + i * 4L, 4), 0)
-                val index = u16(at(indexesRva + i * 2L, 2), 0)
+                val nameRva = u32(
+                    at(namesRva + i * 4L, 4), 0
+                )
+
+                val index = u16(
+                    at(indexesRva + i * 2L, 2), 0
+                )
+
                 val entry = entries[index.toLong()] ?: continue
                 names[ascii(nameRva)] = entry
             }
@@ -287,10 +343,13 @@ object GameLibraryInspector {
         context: Context,
         library: LibraryInfo
     ): ExportTable {
-        val temp = File.createTempFile("pes_dll_", ".tmp", context.cacheDir)
+        val temp = File.createTempFile(
+            "pes_dll_", ".tmp", context.cacheDir
+        )
 
         try {
-            val input = context.contentResolver.openInputStream(library.uri)
+            val input = context.contentResolver
+                .openInputStream(library.uri)
                 ?: error("Não foi possível abrir ${library.name}.")
 
             input.use { source ->
@@ -300,13 +359,16 @@ object GameLibraryInspector {
 
                     while (true) {
                         val count = source.read(buffer)
+
                         if (count < 0) break
                         if (count == 0) continue
 
                         total += count
+
                         require(total <= MAX_DLL_SIZE) {
                             "DLL excede o limite de 512 MB."
                         }
+
                         target.write(buffer, 0, count)
                     }
                 }
@@ -320,6 +382,16 @@ object GameLibraryInspector {
         }
     }
 
+    private fun libraryName(name: String): String {
+        val normalized = normalize(name.trim())
+
+        return if (normalized.endsWith(".dll")) {
+            normalized
+        } else {
+            "$normalized.dll"
+        }
+    }
+
     fun inspect(
         context: Context,
         treeUri: Uri,
@@ -329,38 +401,166 @@ object GameLibraryInspector {
     ): InspectionResult {
         return try {
             val libraries = listLibraries(context, treeUri)
+
             val cache = mutableMapOf<String, ExportTable>()
             val errors = mutableMapOf<String, String>()
 
             fun load(name: String): ExportTable? {
                 val key = normalize(name)
+
                 cache[key]?.let { return it }
                 if (key in errors) return null
+
                 val lib = libraries[key] ?: return null
 
                 return try {
-                    readExports(context, lib).also { cache[key] = it }
+                    readExports(context, lib).also {
+                        cache[key] = it
+                    }
                 } catch (e: Exception) {
                     errors[key] = e.message ?: "Erro de leitura."
                     null
                 }
             }
 
+            fun resolve(
+                initialDll: String,
+                initialName: String?,
+                initialOrdinal: Long?
+            ): Resolution {
+                var dll = normalize(initialDll)
+                var symbol = initialName
+                var ordinal = initialOrdinal
+
+                val visited = mutableSetOf<String>()
+                val chain = mutableListOf<String>()
+
+                for (depth in 0 until MAX_FORWARD_DEPTH) {
+                    val label = symbol ?: "#${ordinal ?: "?"}"
+                    val node = "$dll!$label"
+
+                    chain.add(node)
+
+                    if (!visited.add(node)) {
+                        return Resolution(
+                            ResolutionStatus.CYCLE,
+                            chain.joinToString(" -> ")
+                        )
+                    }
+
+                    if (dll !in libraries) {
+                        val status = if (isSystem(dll)) {
+                            ResolutionStatus.SYSTEM
+                        } else {
+                            ResolutionStatus.MISSING_DLL
+                        }
+
+                        return Resolution(
+                            status,
+                            chain.joinToString(" -> ")
+                        )
+                    }
+
+                    val table = load(dll)
+                        ?: return Resolution(
+                            ResolutionStatus.INVALID_DLL,
+                            chain.joinToString(" -> ")
+                        )
+
+                    if (table.architecture != "AMD64 / x86-64") {
+                        return Resolution(
+                            ResolutionStatus.INCOMPATIBLE,
+                            chain.joinToString(" -> ")
+                        )
+                    }
+
+                    val entry = if (ordinal != null) {
+                        table.ordinals[ordinal]
+                    } else {
+                        symbol?.let { table.names[it] }
+                    }
+
+                    if (entry == null) {
+                        return Resolution(
+                            ResolutionStatus.MISSING_FUNCTION,
+                            chain.joinToString(" -> ")
+                        )
+                    }
+
+                    val forwarder = entry.forwarder
+
+                    if (forwarder == null) {
+                        val status = if (depth == 0) {
+                            ResolutionStatus.DIRECT
+                        } else {
+                            ResolutionStatus.FORWARDED
+                        }
+
+                        return Resolution(
+                            status,
+                            chain.joinToString(" -> ")
+                        )
+                    }
+
+                    val separator = forwarder.lastIndexOf('.')
+
+                    if (separator <= 0 ||
+                        separator >= forwarder.lastIndex
+                    ) {
+                        return Resolution(
+                            ResolutionStatus.INVALID_FORWARDER,
+                            chain.joinToString(" -> ") +
+                                " -> $forwarder"
+                        )
+                    }
+
+                    dll = libraryName(
+                        forwarder.substring(0, separator)
+                    )
+
+                    val target = forwarder.substring(separator + 1)
+
+                    if (target.startsWith("#")) {
+                        ordinal = target.substring(1).toLongOrNull()
+                        symbol = null
+
+                        if (ordinal == null || ordinal < 0) {
+                            return Resolution(
+                                ResolutionStatus.INVALID_FORWARDER,
+                                chain.joinToString(" -> ")
+                            )
+                        }
+                    } else {
+                        symbol = target
+                        ordinal = null
+                    }
+                }
+
+                return Resolution(
+                    ResolutionStatus.DEPTH_LIMIT,
+                    chain.joinToString(" -> ")
+                )
+            }
+
             val names = importedNames.distinctBy { normalize(it) }
+
             var present = 0
             var system = 0
             var missing = 0
-            var found = 0
-            var forwarded = 0
-            var absent = 0
-            var pending = 0
             var unreadable = 0
             var incompatible = 0
+            var pending = 0
+
+            val totals = mutableMapOf<ResolutionStatus, Int>()
+
+            fun count(status: ResolutionStatus): Int =
+                totals[status] ?: 0
 
             val details = buildString {
                 for (name in names) {
                     val key = normalize(name)
                     val lib = libraries[key]
+
                     val functions = imports.firstOrNull {
                         normalize(it.name) == key
                     }?.functions
@@ -371,75 +571,102 @@ object GameLibraryInspector {
                     if (lib == null) {
                         if (isSystem(name)) {
                             system++
-                            appendLine("  Sistema Windows: ausente na pasta")
+                            appendLine(
+                                "  Sistema Windows: ausente na pasta"
+                            )
                         } else {
                             missing++
                             appendLine("  DLL ausente")
                         }
-                        if (functions != null) pending += functions.size
-                        continue
-                    }
+                    } else {
+                        present++
 
-                    present++
-                    val table = load(name)
+                        val table = load(key)
 
-                    if (table == null) {
-                        unreadable++
-                        pending += functions?.size ?: 0
-                        appendLine("  Erro: ${errors[key]}")
-                        continue
-                    }
+                        if (table == null) {
+                            unreadable++
+                            appendLine("  Erro: ${errors[key]}")
+                        } else {
+                            appendLine(
+                                "  Arquitetura: ${table.architecture}"
+                            )
 
-                    appendLine("  Arquitetura: ${table.architecture}")
-                    if (table.architecture != "AMD64 / x86-64") {
-                        incompatible++
-                        appendLine("  AVISO: arquitetura diferente de x86-64")
+                            if (table.architecture !=
+                                "AMD64 / x86-64"
+                            ) {
+                                incompatible++
+                                appendLine(
+                                    "  AVISO: arquitetura diferente de x86-64"
+                                )
+                            }
+                        }
                     }
 
                     if (functions == null) {
-                        appendLine("  Funções não fornecidas para validação")
+                        appendLine(
+                            "  Funções não fornecidas para validação"
+                        )
                         continue
                     }
 
-                    var localFound = 0
-                    var localForwarded = 0
-                    var localAbsent = 0
+                    val local = mutableMapOf<ResolutionStatus, Int>()
 
                     for (function in functions) {
                         val label = function.name
                             ?: "#${function.ordinal ?: "?"}"
 
-                        val entry = when {
-                            function.ordinal != null ->
-                                table.ordinals[function.ordinal]
-                            function.name != null ->
-                                table.names[function.name]
-                            else -> null
-                        }
+                        val result = resolve(
+                            key,
+                            function.name,
+                            function.ordinal
+                        )
 
-                        when {
-                            entry == null -> {
-                                absent++
-                                localAbsent++
-                                appendLine("  AUSENTE: $label")
-                            }
-                            entry.forwarder != null -> {
-                                forwarded++
-                                localForwarded++
-                                appendLine("  FORWARDER: $label -> ${entry.forwarder}")
-                            }
-                            else -> {
-                                found++
-                                localFound++
-                            }
+                        totals[result.status] =
+                            count(result.status) + 1
+
+                        local[result.status] =
+                            (local[result.status] ?: 0) + 1
+
+                        when (result.status) {
+                            ResolutionStatus.DIRECT -> Unit
+
+                            ResolutionStatus.FORWARDED ->
+                                appendLine(
+                                    "  ENCAMINHADA OK: ${result.path}"
+                                )
+
+                            ResolutionStatus.SYSTEM ->
+                                appendLine(
+                                    "  DEPENDE DO WINDOWS: ${result.path}"
+                                )
+
+                            else ->
+                                appendLine(
+                                    "  ${result.status}: $label | ${result.path}"
+                                )
                         }
                     }
 
-                    appendLine("  Encontradas diretamente: $localFound")
-                    appendLine("  Encaminhadas: $localForwarded")
-                    appendLine("  Ausentes: $localAbsent")
+                    val direct = local[ResolutionStatus.DIRECT] ?: 0
+                    val forwarded = local[ResolutionStatus.FORWARDED] ?: 0
+                    val windows = local[ResolutionStatus.SYSTEM] ?: 0
+
+                    appendLine("  Diretas: $direct")
+                    appendLine("  Encaminhadas resolvidas: $forwarded")
+                    appendLine("  Dependentes do Windows: $windows")
+                    appendLine(
+                        "  Outras pendências: " +
+                            (functions.size - direct - forwarded - windows)
+                    )
                 }
             }
+
+            val resolved = count(ResolutionStatus.DIRECT) +
+                count(ResolutionStatus.FORWARDED)
+
+            val totalFunctions = totals.values.sum()
+
+            pending = totalFunctions - resolved
 
             val report = buildString {
                 appendLine("PES 2019 NATIVE")
@@ -453,28 +680,88 @@ object GameLibraryInspector {
                 appendLine("Outras DLLs ausentes: $missing")
                 appendLine()
                 appendLine("FUNÇÕES")
-                appendLine("Encontradas diretamente: $found")
-                appendLine("Encaminhadas (forwarders): $forwarded")
-                appendLine("Ausentes nas DLLs lidas: $absent")
-                appendLine("Pendentes de validação: $pending")
+                appendLine("Total analisado: $totalFunctions")
+                appendLine(
+                    "Encontradas diretamente: " +
+                        count(ResolutionStatus.DIRECT)
+                )
+                appendLine(
+                    "Encaminhadas resolvidas: " +
+                        count(ResolutionStatus.FORWARDED)
+                )
+                appendLine(
+                    "Dependentes do Windows: " +
+                        count(ResolutionStatus.SYSTEM)
+                )
+                appendLine(
+                    "DLL de destino ausente: " +
+                        count(ResolutionStatus.MISSING_DLL)
+                )
+                appendLine(
+                    "Funções não encontradas: " +
+                        count(ResolutionStatus.MISSING_FUNCTION)
+                )
+                appendLine(
+                    "DLL inválida ou ilegível: " +
+                        count(ResolutionStatus.INVALID_DLL)
+                )
+                appendLine(
+                    "Arquitetura incompatível: " +
+                        count(ResolutionStatus.INCOMPATIBLE)
+                )
+                appendLine(
+                    "Ciclos de encaminhamento: " +
+                        count(ResolutionStatus.CYCLE)
+                )
+                appendLine(
+                    "Limite de encaminhamento: " +
+                        count(ResolutionStatus.DEPTH_LIMIT)
+                )
+                appendLine(
+                    "Encaminhamentos inválidos: " +
+                        count(ResolutionStatus.INVALID_FORWARDER)
+                )
+                appendLine()
+                appendLine("RESUMO")
+                appendLine("Funções resolvidas localmente: $resolved")
+                appendLine("Funções pendentes: $pending")
                 appendLine("DLLs ilegíveis: $unreadable")
-                appendLine("DLLs com arquitetura diferente: $incompatible")
+                appendLine("DLLs incompatíveis: $incompatible")
                 appendLine()
                 appendLine("DETALHES")
                 appendLine("----------------------------------------")
                 append(details)
                 appendLine()
                 appendLine("RESULTADO")
+
                 when {
-                    imports.isEmpty() ->
-                        appendLine("Somente inventário de DLLs; funções não fornecidas.")
-                    missing > 0 || absent > 0 ||
-                        unreadable > 0 || incompatible > 0 ->
-                        appendLine("ATENÇÃO: existem pendências ou incompatibilidades.")
+                    imports.isEmpty() || totalFunctions == 0 ->
+                        appendLine(
+                            "Somente inventário; funções não fornecidas."
+                        )
+
+                    missing > 0 ||
+                        unreadable > 0 ||
+                        incompatible > 0 ||
+                        pending > count(ResolutionStatus.SYSTEM) ->
+                        appendLine(
+                            "ATENÇÃO: existem pendências ou incompatibilidades."
+                        )
+
+                    count(ResolutionStatus.SYSTEM) > 0 ->
+                        appendLine(
+                            "Validação local concluída; " +
+                                "há dependências do Windows."
+                        )
+
                     else ->
-                        appendLine("Verificação local concluída.")
+                        appendLine(
+                            "Todas as funções fornecidas foram " +
+                                "localizadas nas DLLs locais."
+                        )
                 }
-                appendLine("DLLs de sistema e forwarders ainda exigem resolução.")
+
+                appendLine("Execução de código: NÃO")
                 appendLine("Nenhum arquivo do jogo foi modificado.")
             }
 
@@ -482,7 +769,8 @@ object GameLibraryInspector {
         } catch (e: Exception) {
             InspectionResult(
                 false,
-                "ERRO NA INSPEÇÃO DE DLLs\n${e.message ?: "Erro desconhecido."}"
+                "ERRO NA INSPEÇÃO DE DLLs\n" +
+                    (e.message ?: "Erro desconhecido.")
             )
         }
     }
