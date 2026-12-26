@@ -10,6 +10,178 @@ object UcrtBaseRegistry {
     private fun normalize(name: String): String =
         name.trim().lowercase(Locale.ROOT)
 
+    private val memoryFunctions = setOf(
+        "malloc", "calloc", "realloc", "free",
+        "_malloc_base", "_calloc_base",
+        "_realloc_base", "_free_base",
+        "_aligned_malloc", "_aligned_free",
+        "_aligned_realloc", "_aligned_offset_malloc",
+        "_aligned_offset_realloc",
+        "_msize", "_aligned_msize",
+        "memcpy", "memmove", "memset", "memcmp",
+        "memchr", "memcpy_s", "memmove_s"
+    )
+
+    private val criticalMemoryFunctions = setOf(
+        "malloc", "calloc", "realloc", "free",
+        "memcpy", "memmove", "memset",
+        "_aligned_malloc", "_aligned_free"
+    )
+
+    private val stringPrefixes = listOf(
+        "str", "_str", "wcs", "_wcs",
+        "wcsc", "mbs", "_mbs",
+        "tolower", "toupper", "is", "_is",
+        "tow", "wct", "mbtow", "wctom"
+    )
+
+    private val stdioPrefixes = listOf(
+        "printf", "fprintf", "sprintf",
+        "snprintf", "vprintf", "vfprintf",
+        "vsprintf", "vsnprintf",
+        "wprintf", "fwprintf", "swprintf",
+        "vwprintf", "vfwprintf", "vswprintf",
+        "_printf", "_fprintf", "_sprintf",
+        "_snprintf", "_vprintf", "_vfprintf",
+        "_vsnprintf", "scanf", "fscanf",
+        "sscanf", "wscanf", "fwscanf",
+        "swscanf", "_stdio", "__stdio"
+    )
+
+    private val filePrefixes = listOf(
+        "fopen", "freopen", "fclose",
+        "fread", "fwrite", "fseek", "ftell",
+        "fget", "fput", "ferror", "feof",
+        "fflush", "clearerr", "rewind",
+        "setvbuf", "_fopen", "_wfopen",
+        "_freopen", "_wfreopen",
+        "_open", "_wopen", "_close",
+        "_read", "_write", "_lseek",
+        "_file", "_fileno", "_get_osfhandle",
+        "_isatty", "_stat", "_wstat",
+        "_access", "_waccess"
+    )
+
+    private val mathFunctions = setOf(
+        "sin", "cos", "tan", "asin", "acos",
+        "atan", "atan2", "sqrt", "pow",
+        "exp", "log", "log10", "floor",
+        "ceil", "round", "trunc", "fmod",
+        "fabs", "abs", "labs", "llabs",
+        "sinf", "cosf", "tanf", "asinf",
+        "acosf", "atanf", "atan2f",
+        "sqrtf", "powf", "expf", "logf",
+        "log10f", "floorf", "ceilf",
+        "roundf", "truncf", "fmodf", "fabsf",
+        "sinh", "cosh", "tanh",
+        "sinhf", "coshf", "tanhf"
+    )
+
+    private val timeFunctions = setOf(
+        "time", "_time64", "_time32",
+        "clock", "difftime", "_difftime64",
+        "_difftime32", "localtime",
+        "localtime_s", "_localtime64",
+        "_localtime64_s", "gmtime",
+        "gmtime_s", "_gmtime64",
+        "_gmtime64_s", "mktime", "_mktime64",
+        "strftime", "wcsftime", "_ftime64",
+        "_ftime64_s", "_tzset"
+    )
+
+    private val runtimePrefixes = listOf(
+        "_initterm", "_initialize", "_configure",
+        "_seh", "__seh", "__security",
+        "__report", "_invalid_parameter",
+        "_invoke_watson", "_errno", "__errno",
+        "_get_errno", "_set_errno",
+        "_set_invalid_parameter",
+        "_crt", "__crt", "_purecall",
+        "_set_app_type", "_register",
+        "_execute_onexit", "_initialize_onexit",
+        "_cexit", "_c_exit", "atexit",
+        "abort", "exit", "_exit"
+    )
+
+    private fun categoryFor(name: String): String {
+        val n = normalize(name)
+
+        return when {
+            n in memoryFunctions -> "Memória"
+            n in timeFunctions -> "Tempo"
+            n in mathFunctions -> "Matemática"
+            stdioPrefixes.any { n.startsWith(it) } ->
+                "Entrada e saída formatada"
+            filePrefixes.any { n.startsWith(it) } ->
+                "Arquivos"
+            runtimePrefixes.any { n.startsWith(it) } ->
+                "Inicialização e runtime"
+            stringPrefixes.any { n.startsWith(it) } ->
+                "Strings e caracteres"
+            n.startsWith("_lock") ||
+                n.startsWith("_unlock") ||
+                n.startsWith("_mtx") ||
+                n.startsWith("_beginthread") ||
+                n.startsWith("_endthread") ->
+                "Threads e sincronização"
+            n.startsWith("_getenv") ||
+                n.startsWith("getenv") ||
+                n.startsWith("_putenv") ||
+                n.startsWith("_wdupenv") ||
+                n.startsWith("_dupenv") ->
+                "Ambiente"
+            else -> "Outras"
+        }
+    }
+
+    private fun priorityFor(
+        name: String,
+        category: String
+    ): UcrtFunctionPriority {
+        val n = normalize(name)
+
+        return when {
+            n in criticalMemoryFunctions ->
+                UcrtFunctionPriority.CRITICAL
+            category == "Memória" ||
+                category == "Inicialização e runtime" ||
+                category == "Threads e sincronização" ||
+                category == "Arquivos" ->
+                UcrtFunctionPriority.HIGH
+            category == "Matemática" ||
+                category == "Strings e caracteres" ||
+                category == "Tempo" ||
+                category == "Entrada e saída formatada" ->
+                UcrtFunctionPriority.NORMAL
+            else -> UcrtFunctionPriority.LOW
+        }
+    }
+
+    /**
+     * Cria um registro somente se ainda não existir.
+     * Nunca altera o status de um registro existente.
+     */
+    @Synchronized
+    fun identify(name: String): UcrtBaseFunction? {
+        val key = normalize(name)
+        if (key.isEmpty()) return null
+
+        functions[key]?.let { return it }
+
+        val category = categoryFor(name)
+
+        val function = UcrtBaseFunction(
+            name = name.trim(),
+            category = category,
+            priority = priorityFor(name, category),
+            status = UcrtFunctionStatus.IDENTIFIED,
+            description = "Símbolo identificado na análise estática."
+        )
+
+        functions[key] = function
+        return function
+    }
+
     @Synchronized
     fun register(function: UcrtBaseFunction): Boolean {
         val key = normalize(function.name)
