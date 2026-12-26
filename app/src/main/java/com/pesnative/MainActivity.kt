@@ -390,6 +390,10 @@ class MainActivity : Activity() {
             showLibraryReport()
         }
 
+        button("Validar registro UCRT") {
+            showUcrtBaseRegistryTest()
+        }
+
         button("Configurações gráficas") {
             showGraphics()
         }
@@ -6233,6 +6237,17 @@ class MainActivity : Activity() {
     // ==========================================
     // ANÁLISE DE BIBLIOTECAS DLL
     // ==========================================
+
+    private fun showUcrtBaseRegistryTest() {
+        if (analyzing) return
+
+        val result = UcrtBaseRegistryTest.run()
+        showReport(
+            "Validação do registro UCRT",
+            result.report,
+            false
+        )
+    }
 
     private fun showLibraryReport() {
         if (analyzing) return
