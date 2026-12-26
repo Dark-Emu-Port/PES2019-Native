@@ -102,7 +102,7 @@ object DependencyClassifier {
     fun classifyFunction(
         libraryName: String,
         functionName: String?,
-        ordinal: Int
+        ordinal: Long?
     ): String {
 
         val library = normalizeLibrary(libraryName)
