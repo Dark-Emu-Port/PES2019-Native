@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,6 +29,15 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentLinkedQueue
 
 class MainActivity : Activity() {
+
+    private companion object {
+        const val TASK_NOT_FOUND = -1
+        const val TASK_PENDING = 0
+        const val TASK_RUNNING = 1
+        const val TASK_COMPLETED = 2
+        const val TASK_CANCELLED = 3
+        const val TASK_PAUSED = 4
+    }
 
     private val prefs by lazy {
         getSharedPreferences("pes_settings", MODE_PRIVATE)
@@ -261,6 +271,10 @@ class MainActivity : Activity() {
             showNativeRuntime()
         }
 
+        button("Testar tudo — bateria completa") {
+            testAllNativeSystems()
+        }
+
         button("Gerenciador de Memória Nativa") {
             showNativeMemoryManager()
         }
@@ -419,6 +433,495 @@ class MainActivity : Activity() {
         }
     }
 
+
+    // ==========================================
+    // BATERIA COMPLETA DE TESTES NATIVOS
+    // ==========================================
+
+    private fun testAllNativeSystems() {
+        if (analyzing || destroyed) return
+
+        startLoading(
+            "Bateria completa de testes",
+            "Executando os testes automáticos de JNI, memória, integridade, " +
+                "fila de tarefas, workers e estabilidade.\n\n" +
+                "Os testes serão executados em sequência e a memória temporária " +
+                "será liberada ao final."
+        )
+
+        Thread {
+            data class Check(
+                val name: String,
+                val status: String,
+                val details: String
+            )
+
+            val checks = mutableListOf<Check>()
+            val startedAt = SystemClock.elapsedRealtime()
+            var runtimeLoaded = false
+            var ownsTestMemory = false
+            var ownsWorkers = false
+            val taskIds = mutableListOf<Int>()
+
+            fun addCheck(name: String, status: String, details: String) {
+                checks.add(Check(name, status, details))
+            }
+
+            fun reportApproved(value: String): Boolean {
+                val upper = value.uppercase(Locale.ROOT)
+                return (
+                    "RESULTADO: APROVADO" in upper ||
+                        "RESULT: PASS" in upper ||
+                        "STATUS: PASS" in upper
+                    ) && "REPROVADO" !in upper &&
+                    "RESULT: FAIL" !in upper &&
+                    "STATUS: FAIL" !in upper
+            }
+
+            try {
+                // 1. Carregamento da biblioteca e comunicação JNI.
+                val runtime = NativeRuntime.initialize()
+                runtimeLoaded =
+                    runtime.state == NativeRuntime.RuntimeState.LOADED
+
+                if (!runtimeLoaded) {
+                    addCheck(
+                        "Biblioteca nativa / JNI",
+                        "FALHOU",
+                        runtime.message
+                    )
+                    throw IllegalStateException(
+                        "A biblioteca nativa não foi carregada. Os testes dependentes de JNI foram interrompidos."
+                    )
+                }
+
+                val nativeInfo = NativeRuntime.getNativeInfo()
+                val basicMemoryOk = NativeRuntime.testMemory()
+                addCheck(
+                    "Biblioteca nativa / JNI",
+                    if (nativeInfo.isNotBlank() && basicMemoryOk) "APROVADO" else "FALHOU",
+                    "Biblioteca carregada; informações nativas ${if (nativeInfo.isNotBlank()) "recebidas" else "ausentes"}; teste malloc/calloc/realloc/free ${if (basicMemoryOk) "aprovado" else "reprovado"}."
+                )
+
+                // 2. Teste interno do runtime de memória.
+                val memoryRuntimeReport = NativeRuntime.testMemoryRuntime()
+                addCheck(
+                    "Teste de memória do runtime",
+                    if (reportApproved(memoryRuntimeReport)) "APROVADO" else "FALHOU",
+                    memoryRuntimeReport
+                )
+
+                // 3. Ciclos de alocação, verificação e liberação.
+                val leakReport = NativeRuntime.testMemoryLeaks()
+                addCheck(
+                    "Ciclos e vazamentos de memória",
+                    if (reportApproved(leakReport)) "APROVADO" else "FALHOU",
+                    leakReport
+                )
+
+                // 4. Integridade do gerenciador de memória.
+                val initialMemory = NativeMemoryManager.getInfo()
+                if (initialMemory.allocationCount != 0 ||
+                    initialMemory.allocatedBytes != 0L
+                ) {
+                    addCheck(
+                        "Integridade do gerenciador de memória",
+                        "PULADO",
+                        "Existem ${initialMemory.allocationCount} bloco(s) e ${initialMemory.allocatedBytes} bytes já alocados. Para proteger dados existentes, a bateria não modificou nem liberou essa memória."
+                    )
+                    addCheck(
+                        "Capacidade de 4.096 blocos",
+                        "PULADO",
+                        "Depende de o gerenciador de memória estar vazio."
+                    )
+                } else {
+                    val testAddress = NativeMemoryManager.allocate(4096L)
+                    if (testAddress == 0L) {
+                        addCheck(
+                            "Integridade do gerenciador de memória",
+                            "FALHOU",
+                            "O gerenciador rejeitou uma alocação de 4.096 bytes."
+                        )
+                        addCheck(
+                            "Capacidade de 4.096 blocos",
+                            "PULADO",
+                            "A alocação inicial de integridade falhou."
+                        )
+                    } else {
+                        ownsTestMemory = true
+                        val seed = 0x2019
+                        val filled = NativeRuntime.fillMemoryPattern(
+                            testAddress,
+                            4096L,
+                            seed
+                        )
+                        val verified = filled &&
+                            NativeRuntime.verifyMemoryPattern(
+                                testAddress,
+                                4096L,
+                                seed
+                            )
+                        val released = NativeMemoryManager.freeLast()
+                        val afterIntegrity = NativeMemoryManager.getInfo()
+                        val emptyAfterIntegrity =
+                            afterIntegrity.allocationCount == 0 &&
+                                afterIntegrity.allocatedBytes == 0L
+
+                        if (released && emptyAfterIntegrity) {
+                            ownsTestMemory = false
+                        }
+
+                        val integrityOk =
+                            filled && verified && released && emptyAfterIntegrity
+
+                        addCheck(
+                            "Integridade do gerenciador de memória",
+                            if (integrityOk) "APROVADO" else "FALHOU",
+                            "Alocação de 4.096 bytes; gravação do padrão: ${if (filled) "OK" else "FALHOU"}; verificação: ${if (verified) "OK" else "FALHOU"}; liberação: ${if (released) "OK" else "FALHOU"}; estado final vazio: ${if (emptyAfterIntegrity) "SIM" else "NÃO"}."
+                        )
+
+                        // 5. Capacidade máxima de registros, usando somente 4 MB.
+                        if (integrityOk) {
+                            var accepted = 0
+                            var overflowRejected = false
+                            var capacityCleanup = -1
+                            var capacityFinalEmpty = false
+
+                            try {
+                                for (index in 0 until 4096) {
+                                    if (NativeMemoryManager.allocate(1024L) == 0L) {
+                                        break
+                                    }
+                                    accepted++
+                                    ownsTestMemory = true
+                                }
+
+                                val atCapacity = NativeMemoryManager.getInfo()
+                                val reachedCapacity =
+                                    accepted == 4096 &&
+                                        atCapacity.allocationCount == 4096 &&
+                                        atCapacity.allocatedBytes == 4096L * 1024L
+
+                                if (reachedCapacity) {
+                                    overflowRejected =
+                                        NativeMemoryManager.allocate(1024L) == 0L
+                                }
+
+                                capacityCleanup =
+                                    NativeMemoryManager.releaseAll()
+                                val afterCapacity =
+                                    NativeMemoryManager.getInfo()
+                                capacityFinalEmpty =
+                                    afterCapacity.allocationCount == 0 &&
+                                        afterCapacity.allocatedBytes == 0L
+
+                                if (capacityFinalEmpty) {
+                                    ownsTestMemory = false
+                                }
+
+                                val capacityOk =
+                                    reachedCapacity &&
+                                        overflowRejected &&
+                                        capacityCleanup == 4096 &&
+                                        capacityFinalEmpty
+
+                                addCheck(
+                                    "Capacidade de 4.096 blocos",
+                                    if (capacityOk) "APROVADO" else "FALHOU",
+                                    "Blocos aceitos: $accepted/4096; bloco 4.097 rejeitado: ${if (overflowRejected) "SIM" else "NÃO"}; liberados: $capacityCleanup; estado final vazio: ${if (capacityFinalEmpty) "SIM" else "NÃO"}. Pico solicitado pelo teste: aproximadamente 4 MB."
+                                )
+                            } catch (e: Exception) {
+                                addCheck(
+                                    "Capacidade de 4.096 blocos",
+                                    "FALHOU",
+                                    e.message ?: e.javaClass.simpleName
+                                )
+                            }
+                        } else {
+                            addCheck(
+                                "Capacidade de 4.096 blocos",
+                                "PULADO",
+                                "O teste de integridade não terminou com o gerenciador vazio."
+                            )
+                        }
+                    }
+                }
+
+                // 6. Workers nativos e fila de tarefas.
+                val existingWorkers = NativeRuntime.getNativeThreadCount()
+                val existingTasks = NativeRuntime.getTaskCount()
+
+                if (existingWorkers != 0 || existingTasks != 0) {
+                    addCheck(
+                        "Workers e fila de tarefas",
+                        "PULADO",
+                        "O gerenciador já contém $existingWorkers worker(s) e $existingTasks tarefa(s). A bateria não encerrou recursos que poderiam pertencer a outro uso."
+                    )
+                } else {
+                    val workerCount = 2
+                    val taskCount = 4
+                    val taskLimit = 100_000L
+                    val expectedResult =
+                        taskLimit * (taskLimit + 1L) / 2L
+                    var createdWorkers = 0
+                    var completedTasks = 0
+                    var wrongResults = 0
+                    var shutdownOk = false
+                    var cleanedTasks = -1
+                    var finalWorkers = -1
+                    var finalTasks = -1
+                    var queueError: String? = null
+
+                    try {
+                        repeat(workerCount) {
+                            val workerId = NativeRuntime.createNativeThread()
+                            if (workerId <= 0) {
+                                throw IllegalStateException(
+                                    "Falha ao criar worker ${it + 1}."
+                                )
+                            }
+                            createdWorkers++
+                            ownsWorkers = true
+                        }
+
+                        repeat(taskCount) {
+                            val taskId =
+                                NativeRuntime.enqueueSumTask(taskLimit)
+                            if (taskId <= 0) {
+                                throw IllegalStateException(
+                                    "A fila recusou a tarefa ${it + 1}."
+                                )
+                            }
+                            taskIds.add(taskId)
+                        }
+
+                        val deadline =
+                            SystemClock.elapsedRealtime() + 20_000L
+
+                        while (!destroyed &&
+                            SystemClock.elapsedRealtime() < deadline
+                        ) {
+                            var completedNow = 0
+                            var failedNow = 0
+
+                            for (id in taskIds) {
+                                when (NativeRuntime.getTaskState(id)) {
+                                    TASK_COMPLETED -> completedNow++
+                                    TASK_CANCELLED, TASK_NOT_FOUND -> failedNow++
+                                }
+                            }
+
+                            if (failedNow > 0) {
+                                throw IllegalStateException(
+                                    "Uma tarefa foi cancelada ou desapareceu da fila."
+                                )
+                            }
+
+                            if (completedNow == taskCount) break
+                            Thread.sleep(5L)
+                        }
+
+                        if (destroyed) {
+                            throw InterruptedException(
+                                "A bateria foi interrompida."
+                            )
+                        }
+
+                        for (id in taskIds) {
+                            val state = NativeRuntime.getTaskState(id)
+                            if (state == TASK_COMPLETED) {
+                                completedTasks++
+                                if (NativeRuntime.getTaskResult(id) != expectedResult) {
+                                    wrongResults++
+                                }
+                            } else {
+                                wrongResults++
+                            }
+                        }
+
+                        if (completedTasks != taskCount || wrongResults != 0) {
+                            throw IllegalStateException(
+                                "Concluídas: $completedTasks/$taskCount; resultados incorretos: $wrongResults."
+                            )
+                        }
+                    } catch (e: Exception) {
+                        queueError = e.message ?: e.javaClass.simpleName
+                    } catch (e: LinkageError) {
+                        queueError = "Falha JNI: ${e.message}"
+                    } finally {
+                        if (ownsWorkers) {
+                            try {
+                                shutdownOk =
+                                    NativeRuntime.stopAllNativeThreads()
+                                ownsWorkers = !shutdownOk
+                            } catch (e: Exception) {
+                                queueError = queueError ?: (
+                                    "Falha ao encerrar workers: ${e.message}"
+                                    )
+                            } catch (e: LinkageError) {
+                                queueError = queueError ?: (
+                                    "Falha JNI ao encerrar workers: ${e.message}"
+                                    )
+                            }
+                        }
+
+                        try {
+                            finalWorkers =
+                                NativeRuntime.getNativeThreadCount()
+                            finalTasks =
+                                NativeRuntime.getPendingTaskCount()
+                            cleanedTasks =
+                                NativeRuntime.clearFinishedTasks()
+                        } catch (e: Exception) {
+                            queueError = queueError ?: (
+                                "Falha ao consultar/limpar a fila: ${e.message}"
+                                )
+                        } catch (e: LinkageError) {
+                            queueError = queueError ?: (
+                                "Falha JNI na limpeza da fila: ${e.message}"
+                                )
+                        }
+                    }
+
+                    val queueOk =
+                        queueError == null &&
+                            createdWorkers == workerCount &&
+                            completedTasks == taskCount &&
+                            wrongResults == 0 &&
+                            shutdownOk &&
+                            finalWorkers == 0 &&
+                            finalTasks == 0 &&
+                            NativeRuntime.getTaskCount() == 0
+
+                    addCheck(
+                        "Workers e fila de tarefas",
+                        if (queueOk) "APROVADO" else "FALHOU",
+                        "Workers criados: $createdWorkers/$workerCount; tarefas concluídas: $completedTasks/$taskCount; resultados incorretos: $wrongResults; encerramento confirmado: $shutdownOk; workers restantes: $finalWorkers; tarefas pendentes: $finalTasks; registros removidos: $cleanedTasks." +
+                            (if (queueError != null) "\nErro: $queueError" else "")
+                    )
+                }
+
+                // 7. Teste nativo independente de estabilidade e concorrência.
+                val stabilityReport =
+                    NativeRuntime.testRuntimeStability()
+                addCheck(
+                    "Estabilidade nativa e concorrência",
+                    if (reportApproved(stabilityReport)) "APROVADO" else "FALHOU",
+                    stabilityReport
+                )
+
+            } catch (e: InterruptedException) {
+                addCheck(
+                    "Execução da bateria",
+                    "INTERROMPIDO",
+                    e.message ?: "A execução foi interrompida."
+                )
+            } catch (e: Exception) {
+                addCheck(
+                    "Execução da bateria",
+                    "FALHOU",
+                    e.message ?: e.javaClass.simpleName
+                )
+            } catch (e: LinkageError) {
+                addCheck(
+                    "Execução da bateria",
+                    "FALHOU",
+                    "Erro JNI: ${e.message}"
+                )
+            } finally {
+                if (ownsTestMemory) {
+                    try {
+                        NativeMemoryManager.releaseAll()
+                    } catch (_: Exception) {
+                    } catch (_: LinkageError) {
+                    }
+                }
+
+                if (ownsWorkers) {
+                    try {
+                        NativeRuntime.stopAllNativeThreads()
+                        NativeRuntime.clearFinishedTasks()
+                    } catch (_: Exception) {
+                    } catch (_: LinkageError) {
+                    }
+                }
+            }
+
+            val elapsed =
+                SystemClock.elapsedRealtime() - startedAt
+            val passed = checks.count { it.status == "APROVADO" }
+            val failed = checks.count { it.status == "FALHOU" }
+            val skipped = checks.count {
+                it.status == "PULADO" || it.status == "INTERROMPIDO"
+            }
+            val overall = when {
+                !runtimeLoaded -> "RUNTIME INDISPONÍVEL"
+                failed > 0 -> "REPROVADO"
+                skipped > 0 -> "APROVADO COM TESTES PULADOS"
+                else -> "APROVADO"
+            }
+
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("BATERIA COMPLETA DE TESTES NATIVOS")
+                appendLine("================================================")
+                appendLine()
+                appendLine("RESUMO")
+                appendLine("----------------------------------------")
+                appendLine("Testes aprovados: $passed")
+                appendLine("Testes reprovados: $failed")
+                appendLine("Testes pulados/interrompidos: $skipped")
+                appendLine("Tempo total: $elapsed ms")
+                appendLine("Runtime carregado: ${if (runtimeLoaded) "SIM" else "NÃO"}")
+                appendLine()
+                appendLine("RESULTADOS DETALHADOS")
+                appendLine("----------------------------------------")
+
+                checks.forEachIndexed { index, check ->
+                    appendLine("${index + 1}. ${check.name}")
+                    appendLine("   Estado: ${check.status}")
+                    appendLine(
+                        check.details
+                            .lineSequence()
+                            .joinToString("\n") { "   $it" }
+                    )
+                    appendLine()
+                }
+
+                appendLine("TESTES NÃO EXECUTADOS AUTOMATICAMENTE")
+                appendLine("----------------------------------------")
+                appendLine(
+                    "- Testes PE que exigem selecionar um executável: mapeamento, relocations, cabeçalhos, .idata e comparação de seções."
+                )
+                appendLine(
+                    "- Teste de saturação de 128 MB: permanece separado e exige confirmação, para evitar pressão excessiva de memória."
+                )
+                appendLine(
+                    "- Análise de DLLs e dependências: são análises dos arquivos selecionados, não testes internos do runtime."
+                )
+                appendLine()
+                appendLine("LIMITAÇÃO")
+                appendLine("----------------------------------------")
+                appendLine(
+                    "Esta bateria valida componentes nativos, memória, JNI, workers e fila. Ela NÃO executa o PES 2019 de Windows/AMD64 no Android e NÃO comprova compatibilidade completa com APIs do Windows."
+                )
+                appendLine()
+                appendLine("================================================")
+                appendLine("RESULTADO GERAL: $overall")
+                appendLine("================================================")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport(
+                    "Bateria completa: $overall",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
     // ==========================================
     // DIAGNÓSTICO DO RUNTIME NATIVO
     // ==========================================
@@ -502,10 +1005,10 @@ class MainActivity : Activity() {
                     appendLine("ESTADO DA BIBLIOTECA")
                     appendLine("------------------------------")
                     appendLine("Estado: ${runtime.state}")
-                    appendLine("Biblioteca: ${runtime.libraryName}")
+                    appendLine("Biblioteca: pesnative")
                     appendLine(
                         "Arquitetura do sistema: " +
-                        runtime.architecture
+                        (Build.SUPPORTED_ABIS.firstOrNull() ?: "desconhecida")
                     )
                     appendLine("Mensagem: ${runtime.message}")
                     appendLine()
@@ -2828,7 +3331,7 @@ class MainActivity : Activity() {
             val results = LongArray(limits.size) { -1L }
 
             val states = IntArray(limits.size) {
-                NativeRuntime.TASK_NOT_FOUND
+                TASK_NOT_FOUND
             }
 
             var stoppedCount = 0
@@ -2882,7 +3385,7 @@ class MainActivity : Activity() {
                             NativeRuntime.getTaskState(taskIds[i])
 
                         if (states[i] ==
-                            NativeRuntime.TASK_COMPLETED
+                            TASK_COMPLETED
                         ) {
                             results[i] =
                                 NativeRuntime.getTaskResult(taskIds[i])
@@ -2890,15 +3393,15 @@ class MainActivity : Activity() {
                     }
 
                     if (states.all {
-                            it == NativeRuntime.TASK_COMPLETED
+                            it == TASK_COMPLETED
                         }
                     ) {
                         break
                     }
 
                     if (states.any {
-                            it == NativeRuntime.TASK_CANCELLED ||
-                            it == NativeRuntime.TASK_NOT_FOUND
+                            it == TASK_CANCELLED ||
+                            it == TASK_NOT_FOUND
                         }
                     ) {
                         throw IllegalStateException(
@@ -2910,7 +3413,7 @@ class MainActivity : Activity() {
                 }
 
                 if (states.any {
-                        it != NativeRuntime.TASK_COMPLETED
+                        it != TASK_COMPLETED
                     }
                 ) {
                     error = if (destroyed) {
@@ -2965,7 +3468,7 @@ class MainActivity : Activity() {
                 taskIds.size == limits.size &&
                 taskIds.distinct().size == limits.size &&
                 states.all {
-                    it == NativeRuntime.TASK_COMPLETED
+                    it == TASK_COMPLETED
                 } &&
                 results.indices.all {
                     results[it] == expected[it]
@@ -3058,10 +3561,10 @@ class MainActivity : Activity() {
 
     private fun taskStateName(state: Int): String {
         return when (state) {
-            NativeRuntime.TASK_PENDING -> "PENDENTE"
-            NativeRuntime.TASK_RUNNING -> "EXECUTANDO"
-            NativeRuntime.TASK_COMPLETED -> "CONCLUÍDA"
-            NativeRuntime.TASK_CANCELLED -> "CANCELADA"
+            TASK_PENDING -> "PENDENTE"
+            TASK_RUNNING -> "EXECUTANDO"
+            TASK_COMPLETED -> "CONCLUÍDA"
+            TASK_CANCELLED -> "CANCELADA"
             else -> "NÃO ENCONTRADA"
         }
     }
@@ -3101,7 +3604,7 @@ class MainActivity : Activity() {
             val results = LongArray(limits.size) { -1L }
 
             val states = IntArray(limits.size) {
-                NativeRuntime.TASK_NOT_FOUND
+                TASK_NOT_FOUND
             }
 
             var stoppedCount = 0
@@ -3205,7 +3708,7 @@ class MainActivity : Activity() {
 
                     for (i in taskIds.indices) {
                         if (states[i] ==
-                            NativeRuntime.TASK_COMPLETED
+                            TASK_COMPLETED
                         ) {
                             completedNow++
                             continue
@@ -3215,15 +3718,15 @@ class MainActivity : Activity() {
                             NativeRuntime.getTaskState(taskIds[i])
 
                         when (states[i]) {
-                            NativeRuntime.TASK_PENDING -> {
+                            TASK_PENDING -> {
                                 pendingNow++
                             }
 
-                            NativeRuntime.TASK_RUNNING -> {
+                            TASK_RUNNING -> {
                                 runningNow++
                             }
 
-                            NativeRuntime.TASK_COMPLETED -> {
+                            TASK_COMPLETED -> {
                                 results[i] =
                                     NativeRuntime.getTaskResult(
                                         taskIds[i]
@@ -3232,7 +3735,7 @@ class MainActivity : Activity() {
                                 completedNow++
                             }
 
-                            NativeRuntime.TASK_CANCELLED -> {
+                            TASK_CANCELLED -> {
                                 throw IllegalStateException(
                                     "A tarefa ${taskIds[i]} " +
                                     "foi cancelada."
@@ -3272,7 +3775,7 @@ class MainActivity : Activity() {
                 }
 
                 if (states.any {
-                        it != NativeRuntime.TASK_COMPLETED
+                        it != TASK_COMPLETED
                     }
                 ) {
                     error = if (destroyed) {
@@ -3331,7 +3834,7 @@ class MainActivity : Activity() {
             }
 
             val completedCount = states.count {
-                it == NativeRuntime.TASK_COMPLETED
+                it == TASK_COMPLETED
             }
 
             val validCount = results.indices.count {
@@ -3439,7 +3942,7 @@ class MainActivity : Activity() {
                         "Validação: " +
                         if (
                             states[i] ==
-                            NativeRuntime.TASK_COMPLETED &&
+                            TASK_COMPLETED &&
                             results[i] == expected[i]
                         ) {
                             "OK"
@@ -3533,7 +4036,7 @@ class MainActivity : Activity() {
             var removedCount = -1
             var tasksAfterCleanup = -1
 
-            var restartState = NativeRuntime.TASK_NOT_FOUND
+            var restartState = TASK_NOT_FOUND
             var restartResult = -1L
             var error: String? = null
 
@@ -3614,7 +4117,7 @@ class MainActivity : Activity() {
 
                 for (id in taskIds) {
                     if (NativeRuntime.getTaskState(id) ==
-                        NativeRuntime.TASK_CANCELLED
+                        TASK_CANCELLED
                     ) {
                         cancelledCount++
                     }
@@ -3677,7 +4180,7 @@ class MainActivity : Activity() {
                         NativeRuntime.getTaskState(restartTaskId)
 
                     if (restartState ==
-                        NativeRuntime.TASK_COMPLETED
+                        TASK_COMPLETED
                     ) {
                         restartResult =
                             NativeRuntime.getTaskResult(restartTaskId)
@@ -3685,9 +4188,9 @@ class MainActivity : Activity() {
                     }
 
                     if (restartState ==
-                        NativeRuntime.TASK_CANCELLED ||
+                        TASK_CANCELLED ||
                         restartState ==
-                        NativeRuntime.TASK_NOT_FOUND
+                        TASK_NOT_FOUND
                     ) {
                         break
                     }
@@ -3696,7 +4199,7 @@ class MainActivity : Activity() {
                 }
 
                 if (restartState !=
-                    NativeRuntime.TASK_COMPLETED ||
+                    TASK_COMPLETED ||
                     restartResult != expected
                 ) {
                     throw IllegalStateException(
@@ -3739,7 +4242,7 @@ class MainActivity : Activity() {
                 tasksAfterCleanup == 0 &&
                 restartWorkerId > 0 &&
                 restartTaskId > 0 &&
-                restartState == NativeRuntime.TASK_COMPLETED &&
+                restartState == TASK_COMPLETED &&
                 restartResult == expected
 
             val report = buildString {
@@ -3832,9 +4335,9 @@ class MainActivity : Activity() {
             var shutdownRequested = false
             var ownsQueue = false
 
-            var stateBefore = NativeRuntime.TASK_NOT_FOUND
-            var stateAfter = NativeRuntime.TASK_NOT_FOUND
-            var restartState = NativeRuntime.TASK_NOT_FOUND
+            var stateBefore = TASK_NOT_FOUND
+            var stateAfter = TASK_NOT_FOUND
+            var restartState = TASK_NOT_FOUND
 
             var restartResult = -1L
             var workersAfter = -1
@@ -3886,14 +4389,14 @@ class MainActivity : Activity() {
                 ) {
                     stateBefore = NativeRuntime.getTaskState(taskId)
 
-                    if (stateBefore == NativeRuntime.TASK_RUNNING) {
+                    if (stateBefore == TASK_RUNNING) {
                         observedRunning = true
                         break
                     }
 
-                    if (stateBefore == NativeRuntime.TASK_COMPLETED ||
-                        stateBefore == NativeRuntime.TASK_CANCELLED ||
-                        stateBefore == NativeRuntime.TASK_NOT_FOUND
+                    if (stateBefore == TASK_COMPLETED ||
+                        stateBefore == TASK_CANCELLED ||
+                        stateBefore == TASK_NOT_FOUND
                     ) {
                         break
                     }
@@ -3924,8 +4427,8 @@ class MainActivity : Activity() {
                         )
                     }
 
-                    if (stateAfter != NativeRuntime.TASK_CANCELLED &&
-                        stateAfter != NativeRuntime.TASK_COMPLETED
+                    if (stateAfter != TASK_CANCELLED &&
+                        stateAfter != TASK_COMPLETED
                     ) {
                         throw IllegalStateException(
                             "A tarefa não atingiu um estado terminal."
@@ -3971,14 +4474,14 @@ class MainActivity : Activity() {
                         restartState =
                             NativeRuntime.getTaskState(restartTaskId)
 
-                        if (restartState == NativeRuntime.TASK_COMPLETED) {
+                        if (restartState == TASK_COMPLETED) {
                             restartResult =
                                 NativeRuntime.getTaskResult(restartTaskId)
                             break
                         }
 
-                        if (restartState == NativeRuntime.TASK_CANCELLED ||
-                            restartState == NativeRuntime.TASK_NOT_FOUND
+                        if (restartState == TASK_CANCELLED ||
+                            restartState == TASK_NOT_FOUND
                         ) {
                             break
                         }
@@ -3986,7 +4489,7 @@ class MainActivity : Activity() {
                         Thread.sleep(5)
                     }
 
-                    if (restartState != NativeRuntime.TASK_COMPLETED ||
+                    if (restartState != TASK_COMPLETED ||
                         restartResult != expected
                     ) {
                         throw IllegalStateException(
@@ -4019,18 +4522,18 @@ class MainActivity : Activity() {
                 error == null &&
                 observedRunning &&
                 shutdownRequested &&
-                stateAfter == NativeRuntime.TASK_CANCELLED &&
+                stateAfter == TASK_CANCELLED &&
                 workersAfter == 0 &&
                 pendingAfter == 0 &&
                 remainingTasks == 0 &&
-                restartState == NativeRuntime.TASK_COMPLETED &&
+                restartState == TASK_COMPLETED &&
                 restartResult == expected
 
             val inconclusive =
                 error == null &&
                 (
-                    stateBefore == NativeRuntime.TASK_COMPLETED ||
-                    stateAfter == NativeRuntime.TASK_COMPLETED
+                    stateBefore == TASK_COMPLETED ||
+                    stateAfter == TASK_COMPLETED
                 )
 
             val result = when {
@@ -4140,10 +4643,10 @@ class MainActivity : Activity() {
             val limits = LongArray(6) { 100_000_000L }
 
             val statesBefore = IntArray(6) {
-                NativeRuntime.TASK_NOT_FOUND
+                TASK_NOT_FOUND
             }
             val statesAfter = IntArray(6) {
-                NativeRuntime.TASK_NOT_FOUND
+                TASK_NOT_FOUND
             }
 
             var ownsQueue = false
@@ -4158,7 +4661,7 @@ class MainActivity : Activity() {
 
             var restartWorkerId = -1
             var restartTaskId = -1
-            var restartState = NativeRuntime.TASK_NOT_FOUND
+            var restartState = TASK_NOT_FOUND
             var restartResult = -1L
             val restartLimit = 1_000_000L
             val restartExpected =
@@ -4247,7 +4750,7 @@ class MainActivity : Activity() {
                         statesBefore[i] =
                             NativeRuntime.getTaskState(taskIds[i])
 
-                        if (statesBefore[i] == NativeRuntime.TASK_RUNNING) {
+                        if (statesBefore[i] == TASK_RUNNING) {
                             runningBefore++
                         }
                     }
@@ -4261,9 +4764,9 @@ class MainActivity : Activity() {
                     }
 
                     if (statesBefore.any {
-                            it == NativeRuntime.TASK_COMPLETED ||
-                            it == NativeRuntime.TASK_CANCELLED ||
-                            it == NativeRuntime.TASK_NOT_FOUND
+                            it == TASK_COMPLETED ||
+                            it == TASK_CANCELLED ||
+                            it == TASK_NOT_FOUND
                         }
                     ) {
                         // Não prosseguir com um cenário diferente
@@ -4304,7 +4807,7 @@ class MainActivity : Activity() {
                     statesAfter[i] =
                         NativeRuntime.getTaskState(taskIds[i])
 
-                    if (statesAfter[i] == NativeRuntime.TASK_CANCELLED) {
+                    if (statesAfter[i] == TASK_CANCELLED) {
                         cancelledAfter++
                     }
                 }
@@ -4358,14 +4861,14 @@ class MainActivity : Activity() {
                     restartState =
                         NativeRuntime.getTaskState(restartTaskId)
 
-                    if (restartState == NativeRuntime.TASK_COMPLETED) {
+                    if (restartState == TASK_COMPLETED) {
                         restartResult =
                             NativeRuntime.getTaskResult(restartTaskId)
                         break
                     }
 
-                    if (restartState == NativeRuntime.TASK_CANCELLED ||
-                        restartState == NativeRuntime.TASK_NOT_FOUND
+                    if (restartState == TASK_CANCELLED ||
+                        restartState == TASK_NOT_FOUND
                     ) {
                         break
                     }
@@ -4373,7 +4876,7 @@ class MainActivity : Activity() {
                     Thread.sleep(5)
                 }
 
-                if (restartState != NativeRuntime.TASK_COMPLETED ||
+                if (restartState != TASK_COMPLETED ||
                     restartResult != restartExpected
                 ) {
                     throw IllegalStateException(
@@ -4417,7 +4920,7 @@ class MainActivity : Activity() {
                 pendingAfter == 0 &&
                 restartWorkerId > 0 &&
                 restartTaskId > 0 &&
-                restartState == NativeRuntime.TASK_COMPLETED &&
+                restartState == TASK_COMPLETED &&
                 restartResult == restartExpected &&
                 tasksAfterCleanup == 0
 
@@ -4544,7 +5047,7 @@ class MainActivity : Activity() {
             val expected = taskLimit * (taskLimit + 1L) / 2L
             val results = LongArray(taskCount) { -1L }
             val states = IntArray(taskCount) {
-                NativeRuntime.TASK_NOT_FOUND
+                TASK_NOT_FOUND
             }
 
             var peakRunning = 0
@@ -4558,7 +5061,7 @@ class MainActivity : Activity() {
 
             var restartWorkerId = -1
             var restartTaskId = -1
-            var restartState = NativeRuntime.TASK_NOT_FOUND
+            var restartState = TASK_NOT_FOUND
             var restartResult = -1L
             val restartLimit = 100_000L
             val restartExpected =
@@ -4648,10 +5151,10 @@ class MainActivity : Activity() {
                             NativeRuntime.getTaskState(taskIds[i])
 
                         when (states[i]) {
-                            NativeRuntime.TASK_RUNNING -> runningNow++
-                            NativeRuntime.TASK_COMPLETED -> completedCount++
-                            NativeRuntime.TASK_CANCELLED,
-                            NativeRuntime.TASK_NOT_FOUND -> failedCount++
+                            TASK_RUNNING -> runningNow++
+                            TASK_COMPLETED -> completedCount++
+                            TASK_CANCELLED,
+                            TASK_NOT_FOUND -> failedCount++
                         }
                     }
 
@@ -4683,7 +5186,7 @@ class MainActivity : Activity() {
                     states[i] =
                         NativeRuntime.getTaskState(taskIds[i])
 
-                    if (states[i] == NativeRuntime.TASK_COMPLETED) {
+                    if (states[i] == TASK_COMPLETED) {
                         results[i] =
                             NativeRuntime.getTaskResult(taskIds[i])
                         completedCount++
@@ -4771,14 +5274,14 @@ class MainActivity : Activity() {
                     restartState =
                         NativeRuntime.getTaskState(restartTaskId)
 
-                    if (restartState == NativeRuntime.TASK_COMPLETED) {
+                    if (restartState == TASK_COMPLETED) {
                         restartResult =
                             NativeRuntime.getTaskResult(restartTaskId)
                         break
                     }
 
-                    if (restartState == NativeRuntime.TASK_CANCELLED ||
-                        restartState == NativeRuntime.TASK_NOT_FOUND
+                    if (restartState == TASK_CANCELLED ||
+                        restartState == TASK_NOT_FOUND
                     ) {
                         break
                     }
@@ -4786,7 +5289,7 @@ class MainActivity : Activity() {
                     Thread.sleep(5)
                 }
 
-                if (restartState != NativeRuntime.TASK_COMPLETED ||
+                if (restartState != TASK_COMPLETED ||
                     restartResult != restartExpected
                 ) {
                     throw IllegalStateException(
@@ -4830,7 +5333,7 @@ class MainActivity : Activity() {
                 pendingAfterStop == 0 &&
                 restartWorkerId > 0 &&
                 restartTaskId > 0 &&
-                restartState == NativeRuntime.TASK_COMPLETED &&
+                restartState == TASK_COMPLETED &&
                 restartResult == restartExpected &&
                 tasksAfterCleanup == 0
 
@@ -4863,11 +5366,11 @@ class MainActivity : Activity() {
                     appendLine(
                         "Estado: " +
                         when (states[i]) {
-                            NativeRuntime.TASK_COMPLETED -> "CONCLUÍDA"
-                            NativeRuntime.TASK_RUNNING -> "EXECUTANDO"
-                            NativeRuntime.TASK_PENDING -> "PENDENTE"
-                            NativeRuntime.TASK_CANCELLED -> "CANCELADA"
-                            NativeRuntime.TASK_PAUSED -> "PAUSADA"
+                            TASK_COMPLETED -> "CONCLUÍDA"
+                            TASK_RUNNING -> "EXECUTANDO"
+                            TASK_PENDING -> "PENDENTE"
+                            TASK_CANCELLED -> "CANCELADA"
+                            TASK_PAUSED -> "PAUSADA"
                             else -> "DESCONHECIDO"
                         }
                     )
@@ -4876,7 +5379,7 @@ class MainActivity : Activity() {
                     appendLine(
                         "Verificação: " +
                         if (results[i] == expected &&
-                            states[i] == NativeRuntime.TASK_COMPLETED
+                            states[i] == TASK_COMPLETED
                         ) "CORRETO" else "FALHOU"
                     )
                 }
@@ -4897,7 +5400,7 @@ class MainActivity : Activity() {
                 appendLine("Tarefa: $restartTaskId")
                 appendLine(
                     "Estado: " +
-                    if (restartState == NativeRuntime.TASK_COMPLETED)
+                    if (restartState == TASK_COMPLETED)
                         "CONCLUÍDA" else "NÃO CONCLUÍDA"
                 )
                 appendLine("Esperado: $restartExpected")
@@ -5005,7 +5508,7 @@ class MainActivity : Activity() {
                     val taskIds = mutableListOf<Int>()
                     val taskResults = LongArray(taskCount) { -1L }
                     val taskStates = IntArray(taskCount) {
-                        NativeRuntime.TASK_NOT_FOUND
+                        TASK_NOT_FOUND
                     }
 
                     var cyclePeakRunning = 0
@@ -5074,10 +5577,10 @@ class MainActivity : Activity() {
                                     NativeRuntime.getTaskState(taskIds[i])
 
                                 when (taskStates[i]) {
-                                    NativeRuntime.TASK_RUNNING -> runningNow++
-                                    NativeRuntime.TASK_COMPLETED -> completedNow++
-                                    NativeRuntime.TASK_CANCELLED,
-                                    NativeRuntime.TASK_NOT_FOUND -> failedNow++
+                                    TASK_RUNNING -> runningNow++
+                                    TASK_COMPLETED -> completedNow++
+                                    TASK_CANCELLED,
+                                    TASK_NOT_FOUND -> failedNow++
                                 }
                             }
 
@@ -5104,7 +5607,7 @@ class MainActivity : Activity() {
                             taskStates[i] =
                                 NativeRuntime.getTaskState(taskIds[i])
 
-                            if (taskStates[i] == NativeRuntime.TASK_COMPLETED) {
+                            if (taskStates[i] == TASK_COMPLETED) {
                                 taskResults[i] =
                                     NativeRuntime.getTaskResult(taskIds[i])
                                 cycleCompleted++
@@ -5372,7 +5875,7 @@ class MainActivity : Activity() {
             var restartWorkerId = -1
             var restartTaskId = -1
             var restartResult = -1L
-            var restartState = NativeRuntime.TASK_NOT_FOUND
+            var restartState = TASK_NOT_FOUND
             val restartLimit = 10_000L
             val restartExpected =
                 restartLimit * (restartLimit + 1L) / 2L
@@ -5431,7 +5934,7 @@ class MainActivity : Activity() {
                 allPendingBeforeWorkers =
                     taskIds.all {
                         NativeRuntime.getTaskState(it) ==
-                            NativeRuntime.TASK_PENDING
+                            TASK_PENDING
                     }
 
                 if (pendingBeforeWorkers != taskIds.size ||
@@ -5478,10 +5981,10 @@ class MainActivity : Activity() {
 
                     for (id in taskIds) {
                         when (NativeRuntime.getTaskState(id)) {
-                            NativeRuntime.TASK_RUNNING -> runningNow++
-                            NativeRuntime.TASK_COMPLETED -> completedNow++
-                            NativeRuntime.TASK_CANCELLED,
-                            NativeRuntime.TASK_NOT_FOUND -> failedNow++
+                            TASK_RUNNING -> runningNow++
+                            TASK_COMPLETED -> completedNow++
+                            TASK_CANCELLED,
+                            TASK_NOT_FOUND -> failedNow++
                         }
                     }
 
@@ -5508,7 +6011,7 @@ class MainActivity : Activity() {
                     val state = NativeRuntime.getTaskState(id)
                     taskStates.add(state)
 
-                    if (state == NativeRuntime.TASK_COMPLETED) {
+                    if (state == TASK_COMPLETED) {
                         val result = NativeRuntime.getTaskResult(id)
                         taskResults.add(result)
                         completedTasks++
@@ -5595,14 +6098,14 @@ class MainActivity : Activity() {
                     restartState =
                         NativeRuntime.getTaskState(restartTaskId)
 
-                    if (restartState == NativeRuntime.TASK_COMPLETED) {
+                    if (restartState == TASK_COMPLETED) {
                         restartResult =
                             NativeRuntime.getTaskResult(restartTaskId)
                         break
                     }
 
-                    if (restartState == NativeRuntime.TASK_CANCELLED ||
-                        restartState == NativeRuntime.TASK_NOT_FOUND
+                    if (restartState == TASK_CANCELLED ||
+                        restartState == TASK_NOT_FOUND
                     ) {
                         break
                     }
@@ -5610,7 +6113,7 @@ class MainActivity : Activity() {
                     Thread.sleep(5)
                 }
 
-                if (restartState != NativeRuntime.TASK_COMPLETED ||
+                if (restartState != TASK_COMPLETED ||
                     restartResult != restartExpected
                 ) {
                     throw IllegalStateException(
@@ -5675,7 +6178,7 @@ class MainActivity : Activity() {
                 tasksAfterCleanup == 0 &&
                 restartWorkerId > 0 &&
                 restartTaskId > 0 &&
-                restartState == NativeRuntime.TASK_COMPLETED &&
+                restartState == TASK_COMPLETED &&
                 restartResult == restartExpected
 
             val report = buildString {
@@ -5713,7 +6216,7 @@ class MainActivity : Activity() {
                     appendLine(
                         "Estado: " +
                         if (taskStates.getOrNull(i) ==
-                            NativeRuntime.TASK_COMPLETED
+                            TASK_COMPLETED
                         ) "CONCLUÍDA" else "FALHOU"
                     )
                     appendLine("Esperado: $expected")
@@ -5741,7 +6244,7 @@ class MainActivity : Activity() {
                 appendLine("Tarefa após limpeza: $restartTaskId")
                 appendLine(
                     "Estado da tarefa: " +
-                    if (restartState == NativeRuntime.TASK_COMPLETED)
+                    if (restartState == TASK_COMPLETED)
                         "CONCLUÍDA" else "FALHOU"
                 )
                 appendLine("Resultado esperado: $restartExpected")
