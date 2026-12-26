@@ -5971,7 +5971,9 @@ class MainActivity : Activity() {
                                     importedNames =
                                         analysis.imports.map {
                                             it.name
-                                        }
+                                        },
+                                    fileName = "PES2019.exe",
+                                    imports = analysis.imports
                                 )
 
                             inspection.report
@@ -6177,8 +6179,8 @@ class MainActivity : Activity() {
         if (analyzing || destroyed) return
         startLoading(
             "Analisando bibliotecas DLL",
-            "Lendo as importações de $fileName.\\n\\n" +
-                "Identificando as DLLs na pasta do jogo.\\n\\n" +
+            "Lendo as importações de $fileName.\n\n" +
+                "Identificando as DLLs na pasta do jogo.\n\n" +
                 "Aguarde a conclusão."
         )
         val appContext = applicationContext
@@ -6191,14 +6193,15 @@ class MainActivity : Activity() {
                 )
                 if (!analysis.success) {
                     GameLibraryInspector.InspectionResult(
-                        false, "Falha ao analisar $fileName.\\n\\n" + analysis.report
+                        false, "Falha ao analisar $fileName.\n\n" + analysis.report
                     )
                 } else {
                     GameLibraryInspector.inspect(
                         context = appContext,
                         treeUri = uri,
                         importedNames = analysis.imports.map { it.name },
-                        fileName = fileName
+                        fileName = fileName,
+                        imports = analysis.imports
                     )
                 }
             } catch (e: Exception) {
@@ -6212,7 +6215,7 @@ class MainActivity : Activity() {
                 showReport(
                     if (result.success) "Bibliotecas DLL — $fileName"
                     else "Erro na análise de bibliotecas",
-                    "Executável selecionado: $fileName\\n\\n" + result.report,
+                    "Executável selecionado: $fileName\n\n" + result.report,
                     false
                 )
             }
