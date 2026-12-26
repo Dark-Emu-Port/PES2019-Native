@@ -19,6 +19,7 @@
 #include <exception>
 
 #include "PeLoader.h"
+#include "MemoryRuntimeTest.h"
 
 // ==================================================
 // GERENCIADOR DE MEMÓRIA
@@ -293,7 +294,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Pausa e retomada: Ativas\n"
         "Progresso de tarefas: Ativo\n"
         "Carregador PE: Integrado\n"
-        "Carregamento PE por descritor: Ativo"
+        "Carregamento PE por descritor: Ativo\n"
+        "Teste de memoria UCRTBASE: Integrado"
     );
 }
 
@@ -326,6 +328,30 @@ Java_com_pesnative_NativeRuntime_nativeTestMemory(
     pes_free(resized);
 
     return JNI_TRUE;
+}
+
+// ==================================================
+// JNI: TESTE DE MEMÓRIA UCRTBASE
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeMemoryRuntimeReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report = runMemoryRuntimeTest();
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception& e) {
+        const std::string report =
+                std::string("ERRO NO TESTE DE MEMORIA: ") +
+                e.what();
+
+        return env->NewStringUTF(report.c_str());
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste de memoria."
+        );
+    }
 }
 
 // ==================================================
@@ -400,7 +426,8 @@ Java_com_pesnative_NativeRuntime_nativeFillMemoryPattern(
         JNIEnv*, jobject, jlong address,
         jlong requestedSize, jint seed) {
 
-    if (address == 0 || requestedSize <= 0) {
+    if (address == 0 || requestedSize <= 0 ||
+        requestedSize > static_cast<jlong>(MAX_BLOCK_SIZE)) {
         return JNI_FALSE;
     }
 
@@ -436,7 +463,8 @@ Java_com_pesnative_NativeRuntime_nativeVerifyMemoryPattern(
         JNIEnv*, jobject, jlong address,
         jlong requestedSize, jint seed) {
 
-    if (address == 0 || requestedSize <= 0) {
+    if (address == 0 || requestedSize <= 0 ||
+        requestedSize > static_cast<jlong>(MAX_BLOCK_SIZE)) {
         return JNI_FALSE;
     }
 
@@ -952,7 +980,7 @@ Java_com_pesnative_PeLoader_nativeTest(
 }
 
 // ==================================================
-// NOVO: JNI DO CARREGADOR PE POR DESCRITOR
+// JNI: CARREGADOR PE POR DESCRITOR
 // ==================================================
 
 // O Kotlin mantém o ParcelFileDescriptor aberto durante
