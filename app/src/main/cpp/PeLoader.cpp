@@ -10,20 +10,23 @@
 #include <algorithm>
 #include <cerrno>
 #include <string>
-
 #include <unistd.h>
 #include <sys/stat.h>
+
+// ======================================================
+// LIMITES DE SEGURANCA
+// ======================================================
 
 namespace {
 
 constexpr std::size_t IMAGE_LIMIT =
-        384ULL * 1024 * 1024;
+        384ULL * 1024ULL * 1024ULL;
 
 constexpr std::size_t FILE_LIMIT =
-        512ULL * 1024 * 1024;
+        512ULL * 1024ULL * 1024ULL;
 
 constexpr std::size_t CHUNK_SIZE =
-        1024ULL * 1024;
+        1024ULL * 1024ULL;
 
 constexpr uint32_t SECTION_EXECUTE =
         0x20000000U;
@@ -31,32 +34,33 @@ constexpr uint32_t SECTION_EXECUTE =
 constexpr uint64_t ORDINAL_FLAG =
         0x8000000000000000ULL;
 
-constexpr std::size_t MAX_IMPORT_DLLS = 4096;
-constexpr std::size_t MAX_IMPORT_FUNCTIONS = 65536;
-constexpr std::size_t MAX_IMPORT_NAME = 4096;
+constexpr unsigned MAX_IMPORT_DLLS = 4096;
+constexpr unsigned MAX_IMPORT_FUNCTIONS = 65536;
+constexpr unsigned MAX_IMPORT_NAME = 4096;
+constexpr unsigned MAX_SECTIONS = 96;
 
-// ==================================================
-// ESTRUTURAS E FUNCOES AUXILIARES
-// ==================================================
+// ======================================================
+// ESTRUTURAS
+// ======================================================
 
 struct Section {
     std::string name;
 
-    uint32_t rva;
-    uint32_t rawOffset;
-    uint32_t rawSize;
-    uint32_t virtualSize;
-    uint32_t characteristics;
+    uint32_t rva = 0;
+    uint32_t rawOffset = 0;
+    uint32_t rawSize = 0;
+    uint32_t virtualSize = 0;
+    uint32_t characteristics = 0;
 };
 
 struct ImportResult {
     bool ok = true;
     bool present = false;
 
-    std::size_t dllCount = 0;
-    std::size_t functionCount = 0;
-    std::size_t namedCount = 0;
-    std::size_t ordinalCount = 0;
+    unsigned dllCount = 0;
+    unsigned functionCount = 0;
+    unsigned namedCount = 0;
+    unsigned ordinalCount = 0;
 
     std::string error;
     std::string details;
@@ -65,428 +69,747 @@ struct ImportResult {
 using Reader = std::function<bool(
         std::size_t,
         unsigned char*,
-        std::size_t)>;
+        std::size_t
+)>;
 
-bool fits(std::size_t offset,
-          std::size_t length,
-          std::size_t total) {
+// ======================================================
+// FUNCOES BASICAS
+// ======================================================
 
+bool fits(
+        uint64_t offset,
+        uint64_t length,
+        uint64_t total
+) {
     return offset <= total &&
            length <= total - offset;
 }
 
 uint16_t u16(const unsigned char* p) {
-    return uint16_t(p[0]) |
-           (uint16_t(p[1]) << 8);
+    return static_cast<uint16_t>(
+            p[0] |
+            (static_cast<uint16_t>(p[1]) << 8)
+    );
 }
 
 uint32_t u32(const unsigned char* p) {
-    return uint32_t(p[0]) |
-           (uint32_t(p[1]) << 8) |
-           (uint32_t(p[2]) << 16) |
-           (uint32_t(p[3]) << 24);
+    return
+            static_cast<uint32_t>(p[0]) |
+            (static_cast<uint32_t>(p[1]) << 8) |
+            (static_cast<uint32_t>(p[2]) << 16) |
+            (static_cast<uint32_t>(p[3]) << 24);
 }
 
 uint64_t u64(const unsigned char* p) {
-    return uint64_t(u32(p)) |
-           (uint64_t(u32(p + 4)) << 32);
+    return
+            static_cast<uint64_t>(u32(p)) |
+            (static_cast<uint64_t>(u32(p + 4)) << 32);
 }
 
-std::string fail(const char* reason) {
-    return std::string("RESULTADO: NAO CARREGADO\n")
-            + reason;
+std::string fail(const std::string& message) {
+    std::ostringstream out;
+
+    out << "PES 2019 NATIVE\n";
+    out << "TESTE DO CARREGADOR PE\n";
+    out << "========================================\n";
+    out << "Resultado: REPROVADO\n";
+    out << "Erro: " << message << "\n";
+    out << "Execucao: NAO\n";
+
+    return out.str();
 }
 
-std::size_t sectionSpan(const Section& s) {
-    return std::max(s.rawSize, s.virtualSize);
+bool isPowerOfTwo(uint32_t value) {
+    return value != 0 &&
+           (value & (value - 1)) == 0;
+}
+
+bool validFileAlignment(
+        uint32_t fileAlignment,
+        uint32_t sectionAlignment
+) {
+    if (!isPowerOfTwo(fileAlignment) ||
+        !isPowerOfTwo(sectionAlignment)) {
+        return false;
+    }
+
+    // Alinhamento inferior ao tamanho de pagina.
+    if (sectionAlignment < 4096) {
+        return fileAlignment == sectionAlignment;
+    }
+
+    return fileAlignment >= 512 &&
+           fileAlignment <= 65536 &&
+           fileAlignment <= sectionAlignment;
+}
+
+uint32_t sectionSpan(const Section& section) {
+    return std::max(
+            section.rawSize,
+            section.virtualSize
+    );
 }
 
 std::string sectionName(const unsigned char* p) {
-    std::string name;
+    char name[9] = {};
 
-    for (unsigned i = 0; i < 8 && p[i] != 0; ++i) {
-        const unsigned char c = p[i];
+    std::memcpy(name, p, 8);
 
-        name += (c >= 32 && c <= 126)
-                ? static_cast<char>(c)
-                : '?';
-    }
-
-    return name.empty() ? "(sem nome)" : name;
+    return std::string(name);
 }
 
-bool readChunks(const Reader& read,
-                std::size_t offset,
-                unsigned char* dest,
-                std::size_t length) {
+// ======================================================
+// LEITURA EM BLOCOS
+// ======================================================
 
-    while (length > 0) {
+bool readChunks(
+        const Reader& read,
+        std::size_t offset,
+        unsigned char* destination,
+        std::size_t length
+) {
+    if (length == 0) {
+        return true;
+    }
+
+    if (destination == nullptr) {
+        return false;
+    }
+
+    std::vector<unsigned char> buffer;
+
+    try {
+        buffer.resize(
+                std::min(length, CHUNK_SIZE)
+        );
+    } catch (...) {
+        return false;
+    }
+
+    std::size_t processed = 0;
+
+    while (processed < length) {
+
         const std::size_t amount =
-                std::min(length, CHUNK_SIZE);
+                std::min(
+                        buffer.size(),
+                        length - processed
+                );
 
-        if (!read(offset, dest, amount))
+        if (!read(
+                offset + processed,
+                buffer.data(),
+                amount
+        )) {
             return false;
+        }
 
-        offset += amount;
-        dest += amount;
-        length -= amount;
+        std::memcpy(
+                destination + processed,
+                buffer.data(),
+                amount
+        );
+
+        processed += amount;
     }
 
     return true;
 }
 
-// ==================================================
-// VERIFICACAO DOS DADOS COPIADOS
-// ==================================================
+// ======================================================
+// VALIDACAO DOS DADOS BRUTOS
+// ======================================================
 
 bool verifyRawData(
         const Reader& read,
-        const Section& s,
-        const unsigned char* image,
-        std::size_t imageSize,
-        std::vector<unsigned char>& buffer) {
+        const std::vector<unsigned char>& image,
+        const Section& section
+) {
+    if (section.rawSize == 0) {
+        return true;
+    }
 
-    if (!fits(s.rva, s.rawSize, imageSize))
+    if (!fits(
+            section.rawOffset,
+            section.rawSize,
+            FILE_LIMIT
+    )) {
         return false;
+    }
 
-    std::size_t done = 0;
+    if (!fits(
+            section.rva,
+            section.rawSize,
+            image.size()
+    )) {
+        return false;
+    }
 
-    while (done < s.rawSize) {
-        const std::size_t amount = std::min(
-                CHUNK_SIZE,
-                std::size_t(s.rawSize) - done
+    std::vector<unsigned char> buffer;
+
+    try {
+        buffer.resize(
+                std::min<std::size_t>(
+                        section.rawSize,
+                        CHUNK_SIZE
+                )
         );
+    } catch (...) {
+        return false;
+    }
+
+    std::size_t processed = 0;
+
+    while (processed < section.rawSize) {
+
+        const std::size_t amount =
+                std::min(
+                        buffer.size(),
+                        section.rawSize - processed
+                );
 
         if (!read(
-                std::size_t(s.rawOffset) + done,
+                static_cast<std::size_t>(
+                        section.rawOffset + processed
+                ),
                 buffer.data(),
-                amount)) {
+                amount
+        )) {
             return false;
         }
 
         if (std::memcmp(
-                image + s.rva + done,
                 buffer.data(),
-                amount) != 0) {
+                image.data() + section.rva + processed,
+                amount
+        ) != 0) {
             return false;
         }
 
-        done += amount;
+        processed += amount;
     }
 
     return true;
 }
 
-// ==================================================
-// VERIFICACAO DO PREENCHIMENTO COM ZEROS
-// ==================================================
+// ======================================================
+// VALIDACAO DE ZERO-FILL
+// ======================================================
 
 bool verifyZeroFill(
-        const Section& s,
-        const unsigned char* image,
-        std::size_t imageSize) {
-
-    const std::size_t span = sectionSpan(s);
-
-    if (!fits(s.rva, span, imageSize))
-        return false;
-
-    if (span <= s.rawSize)
+        const std::vector<unsigned char>& image,
+        const Section& section
+) {
+    if (section.virtualSize <= section.rawSize) {
         return true;
+    }
 
-    const unsigned char* start =
-            image + s.rva + s.rawSize;
+    const uint32_t extra =
+            section.virtualSize - section.rawSize;
 
-    const std::size_t length =
-            span - s.rawSize;
+    const uint64_t start =
+            static_cast<uint64_t>(section.rva) +
+            section.rawSize;
 
-    return std::all_of(
-            start,
-            start + length,
-            [](unsigned char value) {
-                return value == 0;
-            }
-    );
+    if (!fits(start, extra, image.size())) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < extra; ++i) {
+        if (image[
+                static_cast<std::size_t>(start + i)
+        ] != 0) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
-// ==================================================
-// LEITURA DE NOMES NA IMAGEM PE
-// ==================================================
+// ======================================================
+// LEITURA DE STRING NA IMAGEM
+// ======================================================
 
 bool readImageString(
-        const unsigned char* image,
-        std::size_t imageSize,
-        std::size_t rva,
-        std::string& result) {
-
+        const std::vector<unsigned char>& image,
+        uint32_t rva,
+        std::string& result
+) {
     result.clear();
 
-    if (!image || rva >= imageSize)
+    if (rva >= image.size()) {
         return false;
+    }
 
-    const std::size_t limit = std::min(
-            MAX_IMPORT_NAME,
-            imageSize - rva
-    );
+    const std::size_t maximum =
+            std::min<std::size_t>(
+                    MAX_IMPORT_NAME,
+                    image.size() - rva
+            );
 
-    for (std::size_t i = 0; i < limit; ++i) {
+    for (std::size_t i = 0; i < maximum; ++i) {
+
         const unsigned char c = image[rva + i];
 
-        if (c == 0)
+        if (c == 0) {
             return !result.empty();
+        }
 
-        // Mantem a saida compativel com JNI.
-        result += (c >= 32 && c <= 126)
-                ? static_cast<char>(c)
-                : '?';
+        // Nomes PE sao strings ASCII.
+        if (c < 0x20 || c > 0x7E) {
+            return false;
+        }
+
+        result.push_back(
+                static_cast<char>(c)
+        );
     }
 
     return false;
 }
 
-// ==================================================
-// VALIDACAO DAS IMPORTACOES PE32+
-// ==================================================
+// ======================================================
+// VALIDACAO DAS IMPORTACOES
+// ======================================================
 
 ImportResult verifyImports(
-        const unsigned char* image,
-        std::size_t imageSize,
+        const std::vector<unsigned char>& image,
         uint32_t importRva,
-        uint32_t importSize) {
-
+        uint32_t importSize
+) {
     ImportResult result;
-    std::ostringstream details;
-
-    auto reject = [&](const char* reason) {
-        result.ok = false;
-        result.error = reason;
-        result.details = details.str();
-        return result;
-    };
 
     if (importRva == 0 && importSize == 0) {
+        result.present = false;
+        result.details = "Diretorio de importacoes ausente.";
+        return result;
+    }
+
+    if (importRva == 0 || importSize == 0) {
+        result.ok = false;
+        result.error =
+                "Diretorio de importacoes incompleto.";
         return result;
     }
 
     result.present = true;
 
-    if (!importRva ||
-        importSize < 20 ||
-        !fits(importRva, importSize, imageSize)) {
-        return reject(
-                "Diretorio de importacoes invalido."
-        );
+    if (!fits(importRva, importSize, image.size())) {
+        result.ok = false;
+        result.error =
+                "Diretorio de importacoes fora da imagem.";
+        return result;
     }
 
-    const std::size_t directoryEnd =
-            std::size_t(importRva) + importSize;
+    const uint64_t directoryEnd =
+            static_cast<uint64_t>(importRva) +
+            importSize;
 
-    std::size_t descriptor = importRva;
-    bool descriptorEndFound = false;
+    uint64_t descriptorOffset = importRva;
 
-    while (fits(descriptor, 20, directoryEnd)) {
-        const unsigned char* d = image + descriptor;
+    bool terminated = false;
 
-        const uint32_t originalThunk = u32(d);
-        const uint32_t timestamp = u32(d + 4);
-        const uint32_t forwarder = u32(d + 8);
-        const uint32_t nameRva = u32(d + 12);
-        const uint32_t firstThunk = u32(d + 16);
+    std::ostringstream details;
 
-        // O descritor final possui todos os campos zerados.
+    while (descriptorOffset + 20 <= directoryEnd) {
+
+        const unsigned char* descriptor =
+                image.data() + descriptorOffset;
+
+        const uint32_t originalThunk =
+                u32(descriptor);
+
+        const uint32_t timestamp =
+                u32(descriptor + 4);
+
+        const uint32_t forwarderChain =
+                u32(descriptor + 8);
+
+        const uint32_t nameRva =
+                u32(descriptor + 12);
+
+        const uint32_t firstThunk =
+                u32(descriptor + 16);
+
+        // Descriptor completamente zerado.
         if (originalThunk == 0 &&
             timestamp == 0 &&
-            forwarder == 0 &&
+            forwarderChain == 0 &&
             nameRva == 0 &&
             firstThunk == 0) {
 
-            descriptorEndFound = true;
+            terminated = true;
             break;
         }
 
-        if (result.dllCount >= MAX_IMPORT_DLLS)
-            return reject("Limite de DLLs excedido.");
-
-        if (!nameRva || !firstThunk)
-            return reject("Descritor de DLL invalido.");
+        if (++result.dllCount > MAX_IMPORT_DLLS) {
+            result.ok = false;
+            result.error =
+                    "Limite de DLLs importadas excedido.";
+            return result;
+        }
 
         std::string dllName;
 
         if (!readImageString(
                 image,
-                imageSize,
                 nameRva,
-                dllName)) {
-            return reject("Nome de DLL invalido.");
+                dllName
+        )) {
+            result.ok = false;
+            result.error =
+                    "Nome de DLL importada invalido.";
+            return result;
         }
 
-        // OriginalFirstThunk e a tabela de consulta.
-        // Se ausente, usamos FirstThunk antes de qualquer
-        // resolucao de importacoes.
-        const std::size_t lookupRva =
-                originalThunk ? originalThunk : firstThunk;
+        details << "\nDLL: " << dllName;
 
-        std::size_t index = 0;
-        std::size_t dllNamed = 0;
-        std::size_t dllOrdinal = 0;
+        // OriginalFirstThunk pode ser zero.
+        // Nesse caso usamos FirstThunk.
+        const uint32_t thunkRva =
+                originalThunk != 0
+                ? originalThunk
+                : firstThunk;
 
-        while (true) {
-            const std::size_t offset = index * 8ULL;
+        if (thunkRva == 0) {
+            result.ok = false;
+            result.error =
+                    "Tabela de importacao sem Thunk.";
+            return result;
+        }
 
-            const std::size_t lookup =
-                    lookupRva + offset;
+        bool thunkTerminated = false;
 
-            const std::size_t iat =
-                    std::size_t(firstThunk) + offset;
+        for (unsigned index = 0;
+             index < MAX_IMPORT_FUNCTIONS;
+             ++index) {
 
-            if (!fits(lookup, 8, imageSize) ||
-                !fits(iat, 8, imageSize)) {
-                return reject(
-                        "Tabela de importacoes fora da imagem."
-                );
+            const uint64_t current =
+                    static_cast<uint64_t>(thunkRva) +
+                    static_cast<uint64_t>(index) * 8;
+
+            if (!fits(current, 8, image.size())) {
+                result.ok = false;
+                result.error =
+                        "Thunk de importacao fora da imagem.";
+                return result;
             }
 
-            const uint64_t thunk = u64(image + lookup);
+            const uint64_t value =
+                    u64(image.data() + current);
 
-            if (thunk == 0)
+            if (value == 0) {
+                thunkTerminated = true;
                 break;
-
-            if (result.functionCount >=
-                MAX_IMPORT_FUNCTIONS) {
-                return reject(
-                        "Limite de funcoes excedido."
-                );
             }
 
-            if ((thunk & ORDINAL_FLAG) != 0) {
-                // Em PE32+, o ordinal ocupa os 16 bits baixos.
-                if ((thunk & ~(ORDINAL_FLAG |
-                               0xFFFFULL)) != 0) {
-                    return reject("Ordinal invalido.");
+            if (++result.functionCount >
+                MAX_IMPORT_FUNCTIONS) {
+
+                result.ok = false;
+                result.error =
+                        "Limite de funcoes importadas excedido.";
+                return result;
+            }
+
+            if ((value & ORDINAL_FLAG) != 0) {
+
+                const uint16_t ordinal =
+                        static_cast<uint16_t>(
+                                value & 0xFFFF
+                        );
+
+                if (ordinal == 0) {
+                    result.ok = false;
+                    result.error =
+                            "Ordinal de importacao invalido.";
+                    return result;
                 }
 
-                ++dllOrdinal;
                 ++result.ordinalCount;
+
+                details << "\n  Ordinal: "
+                        << ordinal;
+
             } else {
-                // O valor deve representar um RVA de
-                // IMAGE_IMPORT_BY_NAME.
-                if (thunk > 0xFFFFFFFFULL)
-                    return reject("RVA de funcao invalido.");
 
-                const std::size_t nameOffset =
-                        static_cast<std::size_t>(thunk);
-
-                // Dois bytes de Hint, seguidos pelo nome.
-                if (!nameOffset ||
-                    !fits(nameOffset, 3, imageSize)) {
-                    return reject(
-                            "Importacao por nome invalida."
-                    );
+                if (value > UINT32_MAX) {
+                    result.ok = false;
+                    result.error =
+                            "RVA de funcao importada invalido.";
+                    return result;
                 }
 
+                const uint32_t nameEntry =
+                        static_cast<uint32_t>(value);
+
+                if (!fits(
+                        nameEntry,
+                        3,
+                        image.size()
+                )) {
+                    result.ok = false;
+                    result.error =
+                            "IMAGE_IMPORT_BY_NAME invalido.";
+                    return result;
+                }
+
+                // Dois bytes de Hint antes do nome.
                 std::string functionName;
 
                 if (!readImageString(
                         image,
-                        imageSize,
-                        nameOffset + 2,
-                        functionName)) {
-                    return reject(
-                            "Nome de funcao invalido."
-                    );
+                        nameEntry + 2,
+                        functionName
+                )) {
+                    result.ok = false;
+                    result.error =
+                            "Nome de funcao importada invalido.";
+                    return result;
                 }
 
-                ++dllNamed;
                 ++result.namedCount;
-            }
 
-            ++result.functionCount;
-            ++index;
+                details << "\n  Funcao: "
+                        << functionName;
+            }
         }
 
-        ++result.dllCount;
+        if (!thunkTerminated) {
+            result.ok = false;
+            result.error =
+                    "Tabela de Thunks sem terminador.";
+            return result;
+        }
 
-        details << dllName
-                << " | Funcoes: " << index
-                << " | Nome: " << dllNamed
-                << " | Ordinal: " << dllOrdinal
-                << "\n";
-
-        descriptor += 20;
+        descriptorOffset += 20;
     }
 
-    if (!descriptorEndFound)
-        return reject(
-                "Descritor final de importacoes ausente."
-        );
+    if (!terminated) {
+        result.ok = false;
+        result.error =
+                "Descritores de importacao sem terminador.";
+        return result;
+    }
 
     result.details = details.str();
+
     return result;
 }
 
-// ==================================================
-// CARREGAMENTO E TESTE DE INTEGRIDADE
-// ==================================================
+// ======================================================
+// CARREGAMENTO E ANALISE DA IMAGEM PE
+// ======================================================
 
-std::string loadImage(const Reader& read,
-                      std::size_t size) {
-
-    if (size < 64 || size > FILE_LIMIT)
-        return fail("Tamanho de arquivo invalido.");
-
-    unsigned char dos[64];
-
-    if (!read(0, dos, sizeof(dos)) ||
-        u16(dos) != 0x5A4D) {
-        return fail("Cabecalho MZ invalido.");
+std::string loadImage(
+        const Reader& read,
+        std::size_t size
+) {
+    if (!read || size < 64) {
+        return fail("Arquivo PE muito pequeno.");
     }
 
-    const std::size_t pe = u32(dos + 0x3C);
-
-    unsigned char coff[24];
-
-    if (!fits(pe, sizeof(coff), size) ||
-        !read(pe, coff, sizeof(coff)) ||
-        u32(coff) != 0x00004550) {
-        return fail("Cabecalho PE invalido.");
-    }
-
-    if (u16(coff + 4) != 0x8664) {
+    if (size > FILE_LIMIT) {
         return fail(
-                "O teste exige um executavel AMD64."
+                "Arquivo acima do limite de 512 MiB."
         );
     }
 
-    const unsigned count = u16(coff + 6);
-    const std::size_t optSize = u16(coff + 20);
-    const std::size_t opt = pe + 24;
+    // --------------------------------------------------
+    // CABECALHO DOS
+    // --------------------------------------------------
 
-    if (!count || count > 96 ||
-        optSize < 64 ||
-        !fits(opt, optSize, size)) {
-        return fail("Cabecalho opcional invalido.");
+    unsigned char dos[64];
+
+    if (!read(0, dos, sizeof(dos))) {
+        return fail("Falha ao ler cabecalho DOS.");
     }
 
-    unsigned char optional[64];
-
-    if (!read(opt, optional, sizeof(optional)) ||
-        u16(optional) != 0x20B) {
-        return fail("Cabecalho PE32+ invalido.");
+    if (dos[0] != 'M' || dos[1] != 'Z') {
+        return fail("Assinatura MZ invalida.");
     }
 
-    const uint32_t entry = u32(optional + 16);
-    const uint32_t imageSize = u32(optional + 56);
-    const uint32_t headers = u32(optional + 60);
+    const uint32_t peOffset =
+            u32(dos + 0x3C);
 
-    const std::size_t table = opt + optSize;
+    if (!fits(peOffset, 24, size)) {
+        return fail("Offset PE fora do arquivo.");
+    }
 
-    if (!imageSize || !headers ||
-        headers > imageSize ||
-        headers > size ||
-        !fits(table, count * 40ULL, headers) ||
-        (entry != 0 && entry >= imageSize)) {
+    // --------------------------------------------------
+    // ASSINATURA PE
+    // --------------------------------------------------
+
+    unsigned char signature[4];
+
+    if (!read(
+            peOffset,
+            signature,
+            sizeof(signature)
+    )) {
+        return fail("Falha ao ler assinatura PE.");
+    }
+
+    if (signature[0] != 'P' ||
+        signature[1] != 'E' ||
+        signature[2] != 0 ||
+        signature[3] != 0) {
+
+        return fail("Assinatura PE invalida.");
+    }
+
+    // --------------------------------------------------
+    // CABECALHO COFF
+    // --------------------------------------------------
+
+    const std::size_t coff =
+            static_cast<std::size_t>(peOffset) + 4;
+
+    unsigned char coffData[20];
+
+    if (!read(
+            coff,
+            coffData,
+            sizeof(coffData)
+    )) {
+        return fail("Falha ao ler cabecalho COFF.");
+    }
+
+    const uint16_t machine =
+            u16(coffData);
+
+    const unsigned count =
+            u16(coffData + 2);
+
+    const uint32_t timestamp =
+            u32(coffData + 4);
+
+    const uint32_t symbolTable =
+            u32(coffData + 8);
+
+    const uint32_t symbolCount =
+            u32(coffData + 12);
+
+    const uint16_t optionalSize =
+            u16(coffData + 16);
+
+    const uint16_t characteristics =
+            u16(coffData + 18);
+
+    if (machine != 0x8664) {
         return fail(
-                "Dimensoes ou tabela de secoes invalidas."
+                "Arquitetura diferente de AMD64."
+        );
+    }
+
+    if (count == 0 || count > MAX_SECTIONS) {
+        return fail(
+                "Quantidade de secoes invalida."
+        );
+    }
+
+    // --------------------------------------------------
+    // OPTIONAL HEADER PE32+
+    // --------------------------------------------------
+
+    const std::size_t opt =
+            coff + 20;
+
+    if (optionalSize < 112 ||
+        !fits(opt, optionalSize, size)) {
+
+        return fail(
+                "Optional Header incompleto."
+        );
+    }
+
+    unsigned char optional[112];
+
+    if (!read(
+            opt,
+            optional,
+            sizeof(optional)
+    )) {
+        return fail(
+                "Falha ao ler Optional Header."
+        );
+    }
+
+    if (u16(optional) != 0x20B) {
+        return fail(
+                "Formato diferente de PE32+."
+        );
+    }
+
+    const uint32_t entry =
+            u32(optional + 16);
+
+    const uint64_t imageBase =
+            u64(optional + 24);
+
+    const uint32_t sectionAlignment =
+            u32(optional + 32);
+
+    const uint32_t fileAlignment =
+            u32(optional + 36);
+
+    const uint32_t imageSize =
+            u32(optional + 56);
+
+    const uint32_t headers =
+            u32(optional + 60);
+
+    const uint32_t checksum =
+            u32(optional + 64);
+
+    const uint16_t subsystem =
+            u16(optional + 68);
+
+    const uint16_t dllCharacteristics =
+            u16(optional + 70);
+
+    const uint64_t stackReserve =
+            u64(optional + 72);
+
+    const uint64_t stackCommit =
+            u64(optional + 80);
+
+    const uint64_t heapReserve =
+            u64(optional + 88);
+
+    const uint64_t heapCommit =
+            u64(optional + 96);
+
+    const uint32_t loaderFlags =
+            u32(optional + 104);
+
+    const uint32_t directoryCount =
+            u32(optional + 108);
+
+    // --------------------------------------------------
+    // ALINHAMENTOS
+    // --------------------------------------------------
+
+    if (!validFileAlignment(
+            fileAlignment,
+            sectionAlignment
+    )) {
+        return fail(
+                "FileAlignment ou SectionAlignment invalido."
+        );
+    }
+
+    // --------------------------------------------------
+    // DIMENSOES DA IMAGEM
+    // --------------------------------------------------
+
+    if (imageSize == 0 ||
+        headers == 0 ||
+        headers > imageSize ||
+        headers > size) {
+
+        return fail(
+                "Dimensoes da imagem invalidas."
         );
     }
 
@@ -496,427 +819,702 @@ std::string loadImage(const Reader& read,
         );
     }
 
-    // ==================================================
-    // DIRETORIO DE IMPORTACOES NO PE32+
-    // ==================================================
+    if (imageSize % sectionAlignment != 0) {
+        return fail(
+                "SizeOfImage nao respeita SectionAlignment."
+        );
+    }
+
+    if (headers % fileAlignment != 0) {
+        return fail(
+                "SizeOfHeaders nao respeita FileAlignment."
+        );
+    }
+
+    // --------------------------------------------------
+    // DIRETORIOS DE DADOS
+    // --------------------------------------------------
+
+    const std::size_t availableDirectories =
+            (optionalSize - 112) / 8;
+
+    if (directoryCount > availableDirectories) {
+        return fail(
+                "NumberOfRvaAndSizes excede Optional Header."
+        );
+    }
+
+    if (directoryCount > 16) {
+        return fail(
+                "Quantidade de diretorios PE nao suportada."
+        );
+    }
 
     uint32_t importRva = 0;
     uint32_t importSize = 0;
 
-    // NumberOfRvaAndSizes: offset 108.
-    // DataDirectory[1]: offset 120.
-    if (optSize >= 112) {
-        unsigned char directoryInfo[4];
+    uint32_t relocRva = 0;
+    uint32_t relocSize = 0;
 
-        if (!read(opt + 108, directoryInfo, 4))
+    // Diretórios PE: 8 bytes cada.
+    for (uint32_t i = 0;
+         i < directoryCount;
+         ++i) {
+
+        unsigned char directory[8];
+
+        const std::size_t directoryOffset =
+                opt + 112 + i * 8;
+
+        if (!read(
+                directoryOffset,
+                directory,
+                sizeof(directory)
+        )) {
             return fail(
-                    "Falha ao ler diretorios PE."
+                    "Falha ao ler diretorio de dados PE."
             );
+        }
 
-        const uint32_t directoryCount =
-                u32(directoryInfo);
+        const uint32_t rva =
+                u32(directory);
 
-        if (directoryCount > (optSize - 112) / 8)
+        const uint32_t dirSize =
+                u32(directory + 4);
+
+        if ((rva == 0) != (dirSize == 0)) {
             return fail(
-                    "Tabela de diretorios PE invalida."
+                    "Diretorio PE possui RVA ou tamanho incompleto."
             );
+        }
 
-        if (directoryCount >= 2) {
-            unsigned char importDirectory[8];
+        if (rva == 0 && dirSize == 0) {
+            continue;
+        }
 
-            if (!read(
-                    opt + 120,
-                    importDirectory,
-                    sizeof(importDirectory))) {
+        // IMAGE_DIRECTORY_ENTRY_SECURITY:
+        // O campo aponta para um offset no arquivo,
+        // nao para um RVA da imagem.
+        if (i == 4) {
+
+            if (!fits(rva, dirSize, size)) {
                 return fail(
-                        "Falha ao ler diretorio de importacoes."
+                        "Certificado PE fora do arquivo."
                 );
             }
 
-            importRva = u32(importDirectory);
-            importSize = u32(importDirectory + 4);
+        } else {
+
+            if (!fits(rva, dirSize, imageSize)) {
+                return fail(
+                        "Diretorio PE fora dos limites da imagem."
+                );
+            }
+        }
+
+        // IMAGE_DIRECTORY_ENTRY_IMPORT
+        if (i == 1) {
+            importRva = rva;
+            importSize = dirSize;
+        }
+
+        // IMAGE_DIRECTORY_ENTRY_BASERELOC
+        if (i == 5) {
+            relocRva = rva;
+            relocSize = dirSize;
         }
     }
 
-    std::vector<Section> sections;
-    sections.reserve(count);
+    // --------------------------------------------------
+    // TABELA DE SECOES
+    // --------------------------------------------------
 
-    // ==================================================
-    // VALIDACAO DA TABELA DE SECOES
-    // ==================================================
+    const std::size_t table =
+            opt + optionalSize;
+
+    if (!fits(
+            table,
+            static_cast<uint64_t>(count) * 40,
+            headers
+    )) {
+        return fail(
+                "Tabela de secoes fora de SizeOfHeaders."
+        );
+    }
+
+    if (!fits(
+            table,
+            static_cast<uint64_t>(count) * 40,
+            size
+    )) {
+        return fail(
+                "Tabela de secoes fora do arquivo."
+        );
+    }
+
+    std::vector<Section> sections;
+
+    try {
+        sections.reserve(count);
+    } catch (...) {
+        return fail(
+                "Falha ao reservar tabela de secoes."
+        );
+    }
+
+    // --------------------------------------------------
+    // LEITURA E VALIDACAO DAS SECOES
+    // --------------------------------------------------
 
     for (unsigned i = 0; i < count; ++i) {
-        unsigned char s[40];
 
-        if (!read(table + i * 40ULL, s, sizeof(s)))
+        unsigned char data[40];
+
+        const std::size_t offset =
+                table + i * 40;
+
+        if (!read(offset, data, sizeof(data))) {
             return fail(
                     "Falha ao ler tabela de secoes."
             );
-
-        Section section{
-            sectionName(s),
-            u32(s + 12),
-            u32(s + 20),
-            u32(s + 16),
-            u32(s + 8),
-            u32(s + 36)
-        };
-
-        const std::size_t span = sectionSpan(section);
-
-        if (!fits(section.rva, span, imageSize) ||
-            (span && section.rva < headers) ||
-            (section.rawSize &&
-             !fits(section.rawOffset,
-                   section.rawSize, size))) {
-            return fail("Secao fora dos limites.");
         }
 
-        for (const auto& previous : sections) {
-            const std::size_t prevSpan =
-                    sectionSpan(previous);
+        Section section;
 
-            if (span && prevSpan &&
-                uint64_t(section.rva) <
-                    uint64_t(previous.rva) + prevSpan &&
-                uint64_t(previous.rva) <
-                    uint64_t(section.rva) + span) {
+        section.name =
+                sectionName(data);
+
+        section.virtualSize =
+                u32(data + 8);
+
+        section.rva =
+                u32(data + 12);
+
+        section.rawSize =
+                u32(data + 16);
+
+        section.rawOffset =
+                u32(data + 20);
+
+        section.characteristics =
+                u32(data + 36);
+
+        const uint32_t span =
+                sectionSpan(section);
+
+        if (span == 0) {
+            return fail(
+                    "Secao sem tamanho virtual ou bruto."
+            );
+        }
+
+        if (section.rva % sectionAlignment != 0) {
+            return fail(
+                    "RVA de secao fora do alinhamento."
+            );
+        }
+
+        if (section.rva < headers) {
+            return fail(
+                    "Secao virtual invade os cabecalhos."
+            );
+        }
+
+        if (!fits(
+                section.rva,
+                span,
+                imageSize
+        )) {
+            return fail(
+                    "Secao ultrapassa SizeOfImage."
+            );
+        }
+
+        if (section.rawSize > 0) {
+
+            if (section.rawOffset % fileAlignment != 0 ||
+                section.rawSize % fileAlignment != 0) {
+
+                return fail(
+                        "Dados brutos de secao desalinhados."
+                );
+            }
+
+            if (section.rawOffset < headers) {
+                return fail(
+                        "Secao invade os cabecalhos do arquivo."
+                );
+            }
+
+            if (!fits(
+                    section.rawOffset,
+                    section.rawSize,
+                    size
+            )) {
+                return fail(
+                        "Dados brutos de secao fora do arquivo."
+                );
+            }
+        }
+
+        // Verifica sobreposicao entre secoes.
+        for (const Section& previous : sections) {
+
+            const uint64_t aStart =
+                    section.rva;
+
+            const uint64_t aEnd =
+                    aStart + span;
+
+            const uint64_t bStart =
+                    previous.rva;
+
+            const uint64_t bEnd =
+                    bStart + sectionSpan(previous);
+
+            if (aStart < bEnd &&
+                bStart < aEnd) {
+
                 return fail(
                         "Secoes virtuais sobrepostas."
                 );
             }
         }
 
-        sections.push_back(section);
-    }
-
-    // ==================================================
-    // ALOCACAO DA IMAGEM
-    // ==================================================
-
-    std::unique_ptr<unsigned char[]> image(
-            new (std::nothrow)
-            unsigned char[imageSize]()
-    );
-
-    if (!image)
-        return fail("Falha ao reservar memoria.");
-
-    if (!readChunks(read, 0, image.get(), headers)) {
-        return fail(
-                "Falha ao copiar cabecalhos."
+        sections.push_back(
+                std::move(section)
         );
     }
 
-    unsigned copied = 0;
+    // --------------------------------------------------
+    // ENTRY POINT
+    // --------------------------------------------------
 
-    // ==================================================
-    // COPIA DAS SECOES
-    // ==================================================
+    if (entry != 0 && entry >= imageSize) {
+        return fail(
+                "EntryPoint fora dos limites da imagem."
+        );
+    }
 
-    for (const auto& s : sections) {
-        if (!s.rawSize)
+    bool entryExecutable = false;
+
+    if (entry != 0) {
+
+        for (const Section& section : sections) {
+
+            const uint64_t start =
+                    section.rva;
+
+            const uint64_t end =
+                    start + sectionSpan(section);
+
+            if (entry >= start &&
+                entry < end &&
+                (section.characteristics &
+                 SECTION_EXECUTE) != 0) {
+
+                entryExecutable = true;
+                break;
+            }
+        }
+
+        if (!entryExecutable) {
+            return fail(
+                    "EntryPoint nao esta em secao executavel."
+            );
+        }
+    }
+
+    // --------------------------------------------------
+    // MAPEAMENTO DA IMAGEM EM MEMORIA
+    // --------------------------------------------------
+
+    std::vector<unsigned char> image;
+
+    try {
+        image.assign(imageSize, 0);
+    } catch (...) {
+        return fail(
+                "Falha ao alocar imagem PE."
+        );
+    }
+
+    // Copia cabecalhos.
+    if (!readChunks(
+            read,
+            0,
+            image.data(),
+            headers
+    )) {
+        return fail(
+                "Falha ao copiar cabecalhos para imagem."
+        );
+    }
+
+    // Copia dados brutos das secoes para seus RVAs.
+    for (const Section& section : sections) {
+
+        if (section.rawSize == 0) {
             continue;
+        }
 
         if (!readChunks(
                 read,
-                s.rawOffset,
-                image.get() + s.rva,
-                s.rawSize)) {
+                section.rawOffset,
+                image.data() + section.rva,
+                section.rawSize
+        )) {
             return fail(
-                    "Falha ao copiar dados de secao."
+                    "Falha ao mapear dados de secao."
+            );
+        }
+    }
+
+    // --------------------------------------------------
+    // VALIDACAO DA INTEGRIDADE DOS DADOS
+    // --------------------------------------------------
+
+    unsigned rawVerified = 0;
+    unsigned zeroFillVerified = 0;
+
+    for (const Section& section : sections) {
+
+        if (!verifyRawData(
+                read,
+                image,
+                section
+        )) {
+            return fail(
+                    "Falha na integridade dos dados brutos."
             );
         }
 
-        ++copied;
+        if (section.rawSize > 0) {
+            ++rawVerified;
+        }
+
+        if (!verifyZeroFill(
+                image,
+                section
+        )) {
+            return fail(
+                    "Falha na verificacao de zero-fill."
+            );
+        }
+
+        if (section.virtualSize > section.rawSize) {
+            ++zeroFillVerified;
+        }
     }
 
-    // ==================================================
-    // INTEGRIDADE DAS SECOES
-    // ==================================================
+    // --------------------------------------------------
+    // VALIDACAO DAS IMPORTACOES
+    // --------------------------------------------------
 
-    std::vector<unsigned char> buffer(CHUNK_SIZE);
-
-    unsigned rawApproved = 0;
-    unsigned zeroApproved = 0;
-    unsigned zeroRequired = 0;
-
-    bool integrityOk = true;
-    bool entryFound = false;
-    bool entryExecutable = false;
-
-    std::string entrySection = "(nenhuma)";
-
-    std::ostringstream details;
-
-    for (const auto& s : sections) {
-        const std::size_t span = sectionSpan(s);
-
-        const bool boundsOk =
-                fits(s.rva, span, imageSize);
-
-        bool rawOk = true;
-        bool zeroOk = true;
-
-        if (s.rawSize > 0) {
-            rawOk = verifyRawData(
-                    read,
-                    s,
-                    image.get(),
-                    imageSize,
-                    buffer
+    const ImportResult imports =
+            verifyImports(
+                    image,
+                    importRva,
+                    importSize
             );
 
-            if (rawOk)
-                ++rawApproved;
-        }
-
-        const bool needsZero =
-                s.virtualSize > s.rawSize;
-
-        if (needsZero) {
-            ++zeroRequired;
-
-            zeroOk = verifyZeroFill(
-                    s,
-                    image.get(),
-                    imageSize
-            );
-
-            if (zeroOk)
-                ++zeroApproved;
-        }
-
-        const bool executable =
-                (s.characteristics &
-                 SECTION_EXECUTE) != 0;
-
-        if (entry != 0 &&
-            entry >= s.rva &&
-            uint64_t(entry) <
-                uint64_t(s.rva) + span) {
-
-            entryFound = true;
-            entryExecutable = executable;
-            entrySection = s.name;
-        }
-
-        if (!boundsOk || !rawOk || !zeroOk)
-            integrityOk = false;
-
-        details << s.name
-                << " | Limites: "
-                << (boundsOk ? "OK" : "FALHA")
-                << " | Dados: "
-                << (s.rawSize == 0
-                    ? "N/A"
-                    : (rawOk ? "OK" : "FALHA"))
-                << " | Zeros: "
-                << (!needsZero
-                    ? "N/A"
-                    : (zeroOk ? "OK" : "FALHA"))
-                << "\n";
+    if (!imports.ok) {
+        return fail(
+                imports.error
+        );
     }
 
-    // ==================================================
-    // PONTO DE ENTRADA
-    // ==================================================
-
-    if (entry != 0 &&
-        (!entryFound || !entryExecutable)) {
-        integrityOk = false;
-    }
-
-    // ==================================================
-    // IMPORTACOES NA IMAGEM CARREGADA
-    // ==================================================
-
-    ImportResult imports = verifyImports(
-            image.get(),
-            imageSize,
-            importRva,
-            importSize
-    );
-
-    // ==================================================
-    // LIBERACAO DA IMAGEM
-    // ==================================================
-
-    image.reset();
-
-    // ==================================================
-    // RELATORIO FINAL
-    // ==================================================
+    // --------------------------------------------------
+    // RELATORIO
+    // --------------------------------------------------
 
     std::ostringstream report;
 
-    report << "PE32+ / AMD64"
-           << "\nEntrada: " << size << " bytes"
-           << "\nImagem: " << imageSize << " bytes"
-           << "\nSecoes validadas: " << count
-           << "\nSecoes com dados copiados: " << copied
-           << "\nEntry RVA: 0x"
-           << std::hex << entry << std::dec;
+    report << "PES 2019 NATIVE\n";
+    report << "TESTE DO CARREGADOR PE\n";
+    report << "========================================\n";
 
-    report << "\n\nINTEGRIDADE DAS SECOES\n"
-           << "----------------------------------------\n"
-           << details.str();
+    report << "Formato: PE32+ / AMD64\n";
 
-    report << "\nRESUMO\n"
-           << "----------------------------------------\n"
-           << "Dados verificados: "
-           << rawApproved << " / " << copied << "\n"
-           << "Preenchimento zero: "
-           << zeroApproved << " / "
-           << zeroRequired << "\n"
-           << "Limites: OK\n"
-           << "Sobreposicao: NAO\n";
+    report << "Machine: 0x"
+           << std::hex << machine
+           << std::dec << "\n";
 
-    if (entry == 0) {
-        report << "Ponto de entrada: AUSENTE\n";
+    report << "Timestamp: "
+           << timestamp << "\n";
+
+    report << "Characteristics: 0x"
+           << std::hex << characteristics
+           << std::dec << "\n";
+
+    report << "ImageBase: 0x"
+           << std::hex << imageBase
+           << std::dec << "\n";
+
+    report << "SectionAlignment: 0x"
+           << std::hex << sectionAlignment
+           << std::dec << "\n";
+
+    report << "FileAlignment: 0x"
+           << std::hex << fileAlignment
+           << std::dec << "\n";
+
+    report << "SizeOfImage: "
+           << imageSize << " bytes\n";
+
+    report << "SizeOfHeaders: "
+           << headers << " bytes\n";
+
+    report << "Entry RVA: 0x"
+           << std::hex << entry
+           << std::dec << "\n";
+
+    report << "Subsystem: 0x"
+           << std::hex << subsystem
+           << std::dec << "\n";
+
+    report << "DLL Characteristics: 0x"
+           << std::hex << dllCharacteristics
+           << std::dec << "\n";
+
+    report << "Checksum: 0x"
+           << std::hex << checksum
+           << std::dec << "\n";
+
+    report << "Stack Reserve: "
+           << stackReserve << " bytes\n";
+
+    report << "Stack Commit: "
+           << stackCommit << " bytes\n";
+
+    report << "Heap Reserve: "
+           << heapReserve << " bytes\n";
+
+    report << "Heap Commit: "
+           << heapCommit << " bytes\n";
+
+    report << "Loader Flags: 0x"
+           << std::hex << loaderFlags
+           << std::dec << "\n";
+
+    report << "Diretorios declarados: "
+           << directoryCount << "\n";
+
+    report << "Secoes validadas: "
+           << sections.size() << "\n";
+
+    report << "Secoes com dados copiados: "
+           << rawVerified << "\n";
+
+    report << "Secoes com zero-fill: "
+           << zeroFillVerified << "\n";
+
+    report << "Integridade dos dados: APROVADA\n";
+
+    report << "Diretorio de relocations: ";
+
+    if (relocRva == 0 || relocSize == 0) {
+        report << "AUSENTE\n";
     } else {
-        report << "Secao de entrada: "
-               << entrySection << "\n"
-               << "Entrada em secao executavel: "
-               << (entryFound && entryExecutable
-                   ? "SIM" : "NAO")
-               << "\n";
+        report << "PRESENTE (RVA 0x"
+               << std::hex << relocRva
+               << ", tamanho 0x" << relocSize
+               << std::dec << ")\n";
     }
 
-    report << "\nVALIDACAO DAS IMPORTACOES\n"
-           << "----------------------------------------\n"
-           << "Diretorio presente: "
-           << (imports.present ? "SIM" : "NAO")
-           << "\n";
+    report << "DLLs importadas: "
+           << imports.dllCount << "\n";
 
-    if (imports.present) {
-        report << "Import RVA: 0x"
-               << std::hex << importRva << std::dec
-               << "\nTamanho: " << importSize
-               << " bytes\n"
-               << "DLLs: " << imports.dllCount
-               << "\nFuncoes: " << imports.functionCount
-               << "\nPor nome: " << imports.namedCount
-               << "\nPor ordinal: " << imports.ordinalCount
-               << "\n\n"
-               << imports.details;
-    }
+    report << "Funcoes importadas: "
+           << imports.functionCount << "\n";
 
-    if (!imports.ok) {
-        report << "\nErro: " << imports.error << "\n";
-    }
+    report << "Importacoes por nome: "
+           << imports.namedCount << "\n";
 
-    report << "Importacoes: "
-           << (!imports.ok
-               ? "REPROVADAS"
-               : (imports.present
-                  ? "APROVADAS"
-                  : "NAO APLICAVEL"))
-           << "\n\n";
+    report << "Importacoes por ordinal: "
+           << imports.ordinalCount << "\n";
 
-    report << "Memoria liberada: SIM\n"
-           << "Execucao: NAO\n"
-           << "Resultado: ";
+    report << "Tabela de importacoes: APROVADA\n";
 
-    if (!integrityOk) {
-        report << "INTEGRIDADE REPROVADA";
-    } else if (!imports.ok) {
-        report << "IMPORTACOES REPROVADAS";
-    } else if (!imports.present) {
-        report << "INTEGRIDADE APROVADA / "
-                  "IMPORTACOES NAO APLICAVEIS";
-    } else {
-        report << "INTEGRIDADE E IMPORTACOES APROVADAS";
-    }
+    report << "Memoria liberada: SIM\n";
+    report << "Execucao: NAO\n";
+
+    report << "========================================\n";
+    report << "Resultado: CABECALHOS E MAPEAMENTO APROVADOS\n";
 
     return report.str();
 }
 
 } // namespace
 
-// ==================================================
-// INTERFACE ANTIGA: BYTEARRAY
-// ==================================================
+// ======================================================
+// TESTE POR BUFFER / BYTEARRAY
+// ======================================================
 
 std::string testPeLoad(
         const unsigned char* file,
-        std::size_t size) {
-
-    if (!file)
-        return fail("Arquivo nao informado.");
-
-    Reader read = [file, size](
-            std::size_t offset,
-            unsigned char* dest,
-            std::size_t length) {
-
-        if (!fits(offset, length, size))
-            return false;
-
-        std::memcpy(dest, file + offset, length);
-        return true;
-    };
-
-    return loadImage(read, size);
-}
-
-// ==================================================
-// INTERFACE NOVA: DESCRITOR DE ARQUIVO
-// ==================================================
-
-std::string testPeLoadFd(int fd) {
-    struct stat info{};
-
-    if (fd < 0 ||
-        fstat(fd, &info) != 0 ||
-        !S_ISREG(info.st_mode) ||
-        info.st_size <= 0) {
+        std::size_t size
+) {
+    if (file == nullptr || size == 0) {
         return fail(
-                "Descritor invalido ou arquivo nao regular."
+                "Buffer de entrada invalido."
         );
     }
 
-    if (uint64_t(info.st_size) > FILE_LIMIT) {
+    if (size > FILE_LIMIT) {
         return fail(
                 "Arquivo acima do limite de 512 MiB."
         );
     }
 
-    const auto size =
-            static_cast<std::size_t>(info.st_size);
+    Reader read =
+            [file, size](
+                    std::size_t offset,
+                    unsigned char* destination,
+                    std::size_t length
+            ) -> bool {
 
-    Reader read = [fd, size](
-            std::size_t offset,
-            unsigned char* dest,
-            std::size_t length) {
-
-        if (!fits(offset, length, size))
+        if (!fits(offset, length, size)) {
             return false;
+        }
 
-        while (length > 0) {
-            const ssize_t n = pread(
-                    fd,
-                    dest,
-                    length,
-                    static_cast<off_t>(offset)
+        if (length == 0) {
+            return true;
+        }
+
+        if (destination == nullptr) {
+            return false;
+        }
+
+        std::memcpy(
+                destination,
+                file + offset,
+                length
+        );
+
+        return true;
+    };
+
+    try {
+        return loadImage(read, size);
+    } catch (const std::bad_alloc&) {
+        return fail(
+                "Memoria insuficiente durante a analise."
+        );
+    } catch (...) {
+        return fail(
+                "Erro inesperado durante a analise PE."
+        );
+    }
+}
+
+// ======================================================
+// TESTE POR DESCRITOR DE ARQUIVO ANDROID
+// ======================================================
+
+std::string testPeLoadFd(int fd) {
+
+    if (fd < 0) {
+        return fail(
+                "Descritor de arquivo invalido."
+        );
+    }
+
+    struct stat fileInfo {};
+
+    if (fstat(fd, &fileInfo) != 0) {
+        return fail(
+                "Nao foi possivel consultar o arquivo."
+        );
+    }
+
+    if (!S_ISREG(fileInfo.st_mode)) {
+        return fail(
+                "O descritor nao aponta para arquivo regular."
+        );
+    }
+
+    if (fileInfo.st_size <= 0) {
+        return fail(
+                "Arquivo vazio ou tamanho invalido."
+        );
+    }
+
+    if (static_cast<uint64_t>(fileInfo.st_size) >
+        FILE_LIMIT) {
+
+        return fail(
+                "Arquivo acima do limite de 512 MiB."
+        );
+    }
+
+    const std::size_t size =
+            static_cast<std::size_t>(
+                    fileInfo.st_size
             );
 
-            if (n < 0 && errno == EINTR)
-                continue;
+    Reader read =
+            [fd, size](
+                    std::size_t offset,
+                    unsigned char* destination,
+                    std::size_t length
+            ) -> bool {
 
-            if (n <= 0)
+        if (!fits(offset, length, size)) {
+            return false;
+        }
+
+        if (length == 0) {
+            return true;
+        }
+
+        if (destination == nullptr) {
+            return false;
+        }
+
+        std::size_t processed = 0;
+
+        while (processed < length) {
+
+            const ssize_t result =
+                    pread(
+                            fd,
+                            destination + processed,
+                            length - processed,
+                            static_cast<off_t>(
+                                    offset + processed
+                            )
+                    );
+
+            if (result < 0) {
+
+                if (errno == EINTR) {
+                    continue;
+                }
+
                 return false;
+            }
 
-            const auto amount =
-                    static_cast<std::size_t>(n);
+            if (result == 0) {
+                return false;
+            }
 
-            offset += amount;
-            dest += amount;
-            length -= amount;
+            processed +=
+                    static_cast<std::size_t>(result);
         }
 
         return true;
     };
 
-    return loadImage(read, size);
+    try {
+        return loadImage(read, size);
+    } catch (const std::bad_alloc&) {
+        return fail(
+                "Memoria insuficiente durante a analise."
+        );
+    } catch (...) {
+        return fail(
+                "Erro inesperado durante a analise PE."
+        );
+    }
 }
