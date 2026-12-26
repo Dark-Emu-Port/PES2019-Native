@@ -1,3 +1,4 @@
+
 #include "PeLoader.h"
 
 #include <cstdint>
@@ -10,6 +11,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <string>
+#include <utility>
+
 #include <unistd.h>
 #include <sys/stat.h>
 
@@ -61,6 +64,7 @@ struct ImportResult {
     unsigned functionCount = 0;
     unsigned namedCount = 0;
     unsigned ordinalCount = 0;
+    unsigned boundCount = 0;
 
     std::string error;
     std::string details;
@@ -133,7 +137,6 @@ bool validFileAlignment(
         return false;
     }
 
-    // Alinhamento inferior ao tamanho de pagina.
     if (sectionAlignment < 4096) {
         return fileAlignment == sectionAlignment;
     }
@@ -156,6 +159,114 @@ std::string sectionName(const unsigned char* p) {
     std::memcpy(name, p, 8);
 
     return std::string(name);
+}
+
+// ======================================================
+// VERIFICACAO DE REGIOES MAPEADAS
+// ======================================================
+
+// Verifica se todo o intervalo possui dados provenientes
+// dos cabecalhos ou de dados brutos das secoes.
+//
+// Permite intervalos que atravessem regioes contiguas,
+// desde que nao existam lacunas sem dados mapeados.
+
+bool isRangeMapped(
+        uint64_t rva,
+        uint64_t length,
+        uint32_t headers,
+        const std::vector<Section>& sections
+) {
+    if (length == 0) {
+        return false;
+    }
+
+    uint64_t end = rva + length;
+
+    if (end < rva) {
+        return false;
+    }
+
+    uint64_t cursor = rva;
+
+    while (cursor < end) {
+
+        // Cabecalhos PE.
+        if (cursor < headers) {
+            cursor = std::min<uint64_t>(
+                    end,
+                    headers
+            );
+
+            continue;
+        }
+
+        bool found = false;
+
+        for (const Section& section : sections) {
+
+            if (section.rawSize == 0) {
+                continue;
+            }
+
+            const uint64_t start =
+                    section.rva;
+
+            const uint64_t sectionEnd =
+                    start + section.rawSize;
+
+            if (cursor >= start &&
+                cursor < sectionEnd) {
+
+                cursor = std::min(
+                        end,
+                        sectionEnd
+                );
+
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Verifica se o Entry Point pertence a uma secao
+// com tamanho virtual e permissao de execucao.
+
+bool isExecutableEntry(
+        uint32_t entry,
+        const std::vector<Section>& sections
+) {
+    for (const Section& section : sections) {
+
+        if (section.virtualSize == 0) {
+            continue;
+        }
+
+        if ((section.characteristics &
+             SECTION_EXECUTE) == 0) {
+            continue;
+        }
+
+        const uint64_t start =
+                section.rva;
+
+        const uint64_t end =
+                start + section.virtualSize;
+
+        if (entry >= start &&
+            static_cast<uint64_t>(entry) < end) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // ======================================================
@@ -333,6 +444,8 @@ bool verifyZeroFill(
 bool readImageString(
         const std::vector<unsigned char>& image,
         uint32_t rva,
+        uint32_t headers,
+        const std::vector<Section>& sections,
         std::string& result
 ) {
     result.clear();
@@ -349,13 +462,25 @@ bool readImageString(
 
     for (std::size_t i = 0; i < maximum; ++i) {
 
-        const unsigned char c = image[rva + i];
+        const uint64_t current =
+                static_cast<uint64_t>(rva) + i;
+
+        if (!isRangeMapped(
+                current,
+                1,
+                headers,
+                sections
+        )) {
+            return false;
+        }
+
+        const unsigned char c =
+                image[static_cast<std::size_t>(current)];
 
         if (c == 0) {
             return !result.empty();
         }
 
-        // Nomes PE sao strings ASCII.
         if (c < 0x20 || c > 0x7E) {
             return false;
         }
@@ -375,13 +500,16 @@ bool readImageString(
 ImportResult verifyImports(
         const std::vector<unsigned char>& image,
         uint32_t importRva,
-        uint32_t importSize
+        uint32_t importSize,
+        uint32_t headers,
+        const std::vector<Section>& sections
 ) {
     ImportResult result;
 
     if (importRva == 0 && importSize == 0) {
         result.present = false;
-        result.details = "Diretorio de importacoes ausente.";
+        result.details =
+                "Diretorio de importacoes ausente.";
         return result;
     }
 
@@ -394,10 +522,26 @@ ImportResult verifyImports(
 
     result.present = true;
 
-    if (!fits(importRva, importSize, image.size())) {
+    if (!fits(
+            importRva,
+            importSize,
+            image.size()
+    )) {
         result.ok = false;
         result.error =
                 "Diretorio de importacoes fora da imagem.";
+        return result;
+    }
+
+    if (!isRangeMapped(
+            importRva,
+            importSize,
+            headers,
+            sections
+    )) {
+        result.ok = false;
+        result.error =
+                "Diretorio de importacoes nao possui dados mapeados.";
         return result;
     }
 
@@ -431,7 +575,6 @@ ImportResult verifyImports(
         const uint32_t firstThunk =
                 u32(descriptor + 16);
 
-        // Descriptor completamente zerado.
         if (originalThunk == 0 &&
             timestamp == 0 &&
             forwarderChain == 0 &&
@@ -454,6 +597,8 @@ ImportResult verifyImports(
         if (!readImageString(
                 image,
                 nameRva,
+                headers,
+                sections,
                 dllName
         )) {
             result.ok = false;
@@ -478,6 +623,9 @@ ImportResult verifyImports(
             return result;
         }
 
+        const bool originalThunkPresent =
+                originalThunk != 0;
+
         bool thunkTerminated = false;
 
         for (unsigned index = 0;
@@ -488,10 +636,16 @@ ImportResult verifyImports(
                     static_cast<uint64_t>(thunkRva) +
                     static_cast<uint64_t>(index) * 8;
 
-            if (!fits(current, 8, image.size())) {
+            if (!fits(current, 8, image.size()) ||
+                !isRangeMapped(
+                        current,
+                        8,
+                        headers,
+                        sections
+                )) {
                 result.ok = false;
                 result.error =
-                        "Thunk de importacao fora da imagem.";
+                        "Thunk de importacao fora dos dados mapeados.";
                 return result;
             }
 
@@ -531,48 +685,83 @@ ImportResult verifyImports(
                 details << "\n  Ordinal: "
                         << ordinal;
 
-            } else {
+                continue;
+            }
 
-                if (value > UINT32_MAX) {
-                    result.ok = false;
-                    result.error =
-                            "RVA de funcao importada invalido.";
-                    return result;
+            // Quando OriginalFirstThunk existe,
+            // os valores devem ser RVAs de nomes
+            // ou ordinais.
+            //
+            // Quando OriginalFirstThunk e zero,
+            // FirstThunk pode conter enderecos ja
+            // vinculados pelo mecanismo de bound imports.
+
+            if (value > UINT32_MAX) {
+
+                if (!originalThunkPresent) {
+                    ++result.boundCount;
+
+                    details << "\n  Importacao vinculada";
+                    continue;
                 }
 
-                const uint32_t nameEntry =
-                        static_cast<uint32_t>(value);
+                result.ok = false;
+                result.error =
+                        "RVA de funcao importada invalido.";
+                return result;
+            }
 
-                if (!fits(
+            const uint32_t nameEntry =
+                    static_cast<uint32_t>(value);
+
+            if (!fits(nameEntry, 3, image.size()) ||
+                !isRangeMapped(
                         nameEntry,
                         3,
-                        image.size()
+                        headers,
+                        sections
                 )) {
-                    result.ok = false;
-                    result.error =
-                            "IMAGE_IMPORT_BY_NAME invalido.";
-                    return result;
+
+                if (!originalThunkPresent) {
+                    ++result.boundCount;
+
+                    details << "\n  Importacao vinculada";
+                    continue;
                 }
 
-                // Dois bytes de Hint antes do nome.
-                std::string functionName;
-
-                if (!readImageString(
-                        image,
-                        nameEntry + 2,
-                        functionName
-                )) {
-                    result.ok = false;
-                    result.error =
-                            "Nome de funcao importada invalido.";
-                    return result;
-                }
-
-                ++result.namedCount;
-
-                details << "\n  Funcao: "
-                        << functionName;
+                result.ok = false;
+                result.error =
+                        "IMAGE_IMPORT_BY_NAME invalido.";
+                return result;
             }
+
+            std::string functionName;
+
+            if (!readImageString(
+                    image,
+                    nameEntry + 2,
+                    headers,
+                    sections,
+                    functionName
+            )) {
+
+                if (!originalThunkPresent) {
+                    ++result.boundCount;
+
+                    details << "\n  Importacao vinculada";
+                    continue;
+                }
+
+                result.ok = false;
+                result.error =
+                        "Nome de funcao importada invalido.";
+                return result;
+            }
+
+            ++result.namedCount;
+
+            details << "\n  Funcao: "
+                    << functionName;
         }
 
         if (!thunkTerminated) {
@@ -619,7 +808,7 @@ std::string loadImage(
     // CABECALHO DOS
     // --------------------------------------------------
 
-    unsigned char dos[64];
+    unsigned char dos[64] = {};
 
     if (!read(0, dos, sizeof(dos))) {
         return fail("Falha ao ler cabecalho DOS.");
@@ -695,6 +884,9 @@ std::string loadImage(
 
     const uint16_t characteristics =
             u16(coffData + 18);
+
+    (void) symbolTable;
+    (void) symbolCount;
 
     if (machine != 0x8664) {
         return fail(
@@ -856,7 +1048,6 @@ std::string loadImage(
     uint32_t relocRva = 0;
     uint32_t relocSize = 0;
 
-    // Diretórios PE: 8 bytes cada.
     for (uint32_t i = 0;
          i < directoryCount;
          ++i) {
@@ -895,6 +1086,7 @@ std::string loadImage(
         // IMAGE_DIRECTORY_ENTRY_SECURITY:
         // O campo aponta para um offset no arquivo,
         // nao para um RVA da imagem.
+
         if (i == 4) {
 
             if (!fits(rva, dirSize, size)) {
@@ -912,13 +1104,11 @@ std::string loadImage(
             }
         }
 
-        // IMAGE_DIRECTORY_ENTRY_IMPORT
         if (i == 1) {
             importRva = rva;
             importSize = dirSize;
         }
 
-        // IMAGE_DIRECTORY_ENTRY_BASERELOC
         if (i == 5) {
             relocRva = rva;
             relocSize = dirSize;
@@ -1057,7 +1247,8 @@ std::string loadImage(
             }
         }
 
-        // Verifica sobreposicao entre secoes.
+        // Verifica sobreposicao virtual.
+
         for (const Section& previous : sections) {
 
             const uint64_t aStart =
@@ -1081,9 +1272,92 @@ std::string loadImage(
             }
         }
 
+        // Verifica sobreposicao dos dados brutos.
+
+        if (section.rawSize > 0) {
+
+            for (const Section& previous : sections) {
+
+                if (previous.rawSize == 0) {
+                    continue;
+                }
+
+                const uint64_t aStart =
+                        section.rawOffset;
+
+                const uint64_t aEnd =
+                        aStart + section.rawSize;
+
+                const uint64_t bStart =
+                        previous.rawOffset;
+
+                const uint64_t bEnd =
+                        bStart + previous.rawSize;
+
+                if (aStart < bEnd &&
+                    bStart < aEnd) {
+
+                    return fail(
+                            "Dados brutos de secoes sobrepostos."
+                    );
+                }
+            }
+        }
+
         sections.push_back(
                 std::move(section)
         );
+    }
+
+    // --------------------------------------------------
+    // VALIDACAO DOS DIRETORIOS CONTRA AS SECOES
+    // --------------------------------------------------
+
+    for (uint32_t i = 0;
+         i < directoryCount;
+         ++i) {
+
+        unsigned char directory[8];
+
+        const std::size_t directoryOffset =
+                opt + 112 + i * 8;
+
+        if (!read(
+                directoryOffset,
+                directory,
+                sizeof(directory)
+        )) {
+            return fail(
+                    "Falha ao validar diretorios PE."
+            );
+        }
+
+        const uint32_t rva =
+                u32(directory);
+
+        const uint32_t dirSize =
+                u32(directory + 4);
+
+        if (rva == 0 || dirSize == 0) {
+            continue;
+        }
+
+        // Certificado usa offset de arquivo.
+
+        if (i == 4) {
+            continue;
+        }
+
+        if (!isRangeMapped(
+                rva,
+                dirSize,
+                headers,
+                sections
+        )) {
+            return fail(
+                    "Diretorio PE nao pertence a dados mapeados."
+            );
+        }
     }
 
     // --------------------------------------------------
@@ -1096,33 +1370,12 @@ std::string loadImage(
         );
     }
 
-    bool entryExecutable = false;
+    if (entry != 0 &&
+        !isExecutableEntry(entry, sections)) {
 
-    if (entry != 0) {
-
-        for (const Section& section : sections) {
-
-            const uint64_t start =
-                    section.rva;
-
-            const uint64_t end =
-                    start + sectionSpan(section);
-
-            if (entry >= start &&
-                entry < end &&
-                (section.characteristics &
-                 SECTION_EXECUTE) != 0) {
-
-                entryExecutable = true;
-                break;
-            }
-        }
-
-        if (!entryExecutable) {
-            return fail(
-                    "EntryPoint nao esta em secao executavel."
-            );
-        }
+        return fail(
+                "EntryPoint nao esta em secao executavel."
+        );
     }
 
     // --------------------------------------------------
@@ -1140,6 +1393,7 @@ std::string loadImage(
     }
 
     // Copia cabecalhos.
+
     if (!readChunks(
             read,
             0,
@@ -1152,6 +1406,7 @@ std::string loadImage(
     }
 
     // Copia dados brutos das secoes para seus RVAs.
+
     for (const Section& section : sections) {
 
         if (section.rawSize == 0) {
@@ -1215,13 +1470,13 @@ std::string loadImage(
             verifyImports(
                     image,
                     importRva,
-                    importSize
+                    importSize,
+                    headers,
+                    sections
             );
 
     if (!imports.ok) {
-        return fail(
-                imports.error
-        );
+        return fail(imports.error);
     }
 
     // --------------------------------------------------
@@ -1334,6 +1589,9 @@ std::string loadImage(
     report << "Importacoes por ordinal: "
            << imports.ordinalCount << "\n";
 
+    report << "Importacoes vinculadas: "
+           << imports.boundCount << "\n";
+
     report << "Tabela de importacoes: APROVADA\n";
 
     report << "Memoria liberada: SIM\n";
@@ -1397,10 +1655,12 @@ std::string testPeLoad(
 
     try {
         return loadImage(read, size);
+
     } catch (const std::bad_alloc&) {
         return fail(
                 "Memoria insuficiente durante a analise."
         );
+
     } catch (...) {
         return fail(
                 "Erro inesperado durante a analise PE."
@@ -1508,10 +1768,12 @@ std::string testPeLoadFd(int fd) {
 
     try {
         return loadImage(read, size);
+
     } catch (const std::bad_alloc&) {
         return fail(
                 "Memoria insuficiente durante a analise."
         );
+
     } catch (...) {
         return fail(
                 "Erro inesperado durante a analise PE."
