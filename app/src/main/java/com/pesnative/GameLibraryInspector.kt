@@ -652,10 +652,12 @@ object GameLibraryInspector {
                 normalize(it)
             }
 
-            // Registro de destinos UCRTBASE, diretos e encaminhados.
-            // Símbolos PE são sensíveis a maiúsculas e minúsculas.
-            val ucrtImports = linkedMapOf<String, UcrtImportInfo>()
+            // Registro dos destinos UCRTBASE encontrados.
+            // Símbolos PE diferenciam maiúsculas e minúsculas.
+            val ucrtImports =
+                linkedMapOf<String, UcrtImportInfo>()
 
+            // NOVO: cadastro automático no registro UCRTBASE.
             fun recordUcrt(result: Resolution) {
 
                 if (result.targetDll != "ucrtbase.dll") return
@@ -669,11 +671,15 @@ object GameLibraryInspector {
 
                 val previous = ucrtImports[key]
 
+                // Ordinais não identificam o nome da função.
+                // identify() preserva registros existentes.
+                val registered = symbol?.let {
+                    UcrtBaseRegistry.identify(it)
+                }
+
                 ucrtImports[key] = UcrtImportInfo(
                     name = key,
-                    registered = symbol?.let {
-                        UcrtBaseRegistry.find(it)
-                    },
+                    registered = registered,
                     direct = previous?.direct == true ||
                         !result.forwarded,
                     forwarded = previous?.forwarded == true ||
@@ -687,7 +693,8 @@ object GameLibraryInspector {
             var unreadable = 0
             var incompatible = 0
 
-            val totals = mutableMapOf<ResolutionStatus, Int>()
+            val totals =
+                mutableMapOf<ResolutionStatus, Int>()
 
             fun count(status: ResolutionStatus): Int =
                 totals[status] ?: 0
@@ -761,7 +768,8 @@ object GameLibraryInspector {
                         continue
                     }
 
-                    val local = mutableMapOf<ResolutionStatus, Int>()
+                    val local =
+                        mutableMapOf<ResolutionStatus, Int>()
 
                     for (function in functions) {
 
@@ -774,6 +782,7 @@ object GameLibraryInspector {
                             function.ordinal
                         )
 
+                        // Identifica e cadastra o destino UCRTBASE.
                         recordUcrt(result)
 
                         totals[result.status] =
@@ -830,7 +839,7 @@ object GameLibraryInspector {
             val totalFunctions = totals.values.sum()
             val pending = totalFunctions - resolved
 
-            // Estatísticas calculadas após a análise das cadeias.
+            // Estatísticas dos símbolos UCRTBASE desta análise.
             val ucrtFunctions = ucrtImports.values.toList()
 
             val ucrtRegistered = ucrtFunctions.count {
