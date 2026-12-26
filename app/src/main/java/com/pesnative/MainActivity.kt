@@ -334,6 +334,10 @@ class MainActivity : Activity() {
             testNativeMemoryFragmentation()
         }
 
+        button("Teste de Vazamento de Memória") {
+            testNativeMemoryLeaks()
+        }
+
         button("Teste de memória do runtime") {
             testNativeMemoryRuntime()
         }
@@ -422,6 +426,32 @@ class MainActivity : Activity() {
     // ==========================================
     // TESTE DE MEMÓRIA DO RUNTIME
     // ==========================================
+
+    private fun testNativeMemoryLeaks() {
+        if (analyzing || destroyed) return
+
+        startLoading(
+            "Teste de Vazamento de Memória",
+            "Executando o teste nativo de vazamentos.\n\nAguarde o relatório."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testMemoryLeaks()
+            } catch (e: LinkageError) {
+                "Erro JNI no teste de vazamento de memória.\n" +
+                    (e.message ?: "Erro desconhecido.")
+            } catch (e: Exception) {
+                "Erro no teste de vazamento de memória.\n" +
+                    (e.message ?: "Erro desconhecido.")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport("Teste de Vazamento de Memória", report, false)
+            }
+        }.start()
+    }
 
     private fun testNativeMemoryRuntime() {
         if (analyzing) return
