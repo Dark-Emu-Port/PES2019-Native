@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <string>
 #include <exception>
+#include <sstream>
+#include <fstream>
 
 #include "PeLoader.h"
 #include "MemoryRuntimeTest.h"
@@ -242,7 +244,6 @@ extern "C" void* pes_malloc(size_t size) {
     if (size == 0 || size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
-
     return std::malloc(size);
 }
 
@@ -252,7 +253,6 @@ extern "C" void* pes_calloc(size_t count, size_t size) {
         count * size > MAX_BLOCK_SIZE) {
         return nullptr;
     }
-
     return std::calloc(count, size);
 }
 
@@ -263,7 +263,6 @@ extern "C" void* pes_realloc(void* pointer, size_t size) {
         std::free(pointer);
         return nullptr;
     }
-
     return std::realloc(pointer, size);
 }
 
@@ -297,7 +296,8 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Carregador PE: Integrado\n"
         "Carregamento PE por descritor: Ativo\n"
         "Teste de memoria UCRTBASE: Integrado\n"
-        "Teste de ciclos de memoria: Integrado"
+        "Teste de ciclos de memoria: Integrado\n"
+        "Teste de estabilidade: Integrado"
     );
 }
 
@@ -343,12 +343,10 @@ Java_com_pesnative_NativeRuntime_nativeMemoryRuntimeReport(
     try {
         const std::string report = runMemoryRuntimeTest();
         return env->NewStringUTF(report.c_str());
-    } catch (const std::exception& e) {
-        const std::string report =
-                std::string("ERRO NO TESTE DE MEMORIA: ") +
-                e.what();
-
-        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO NO TESTE DE MEMORIA."
+        );
     } catch (...) {
         return env->NewStringUTF(
                 "ERRO: falha inesperada no teste de memoria."
@@ -357,7 +355,7 @@ Java_com_pesnative_NativeRuntime_nativeMemoryRuntimeReport(
 }
 
 // ==================================================
-// NOVO JNI: TESTE DE CICLOS E VAZAMENTOS DE MEMÓRIA
+// JNI: TESTE DE CICLOS E VAZAMENTOS DE MEMÓRIA
 // ==================================================
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -373,7 +371,7 @@ Java_com_pesnative_NativeRuntime_nativeMemoryLeakReport(
         );
     } catch (...) {
         return env->NewStringUTF(
-                "ERRO: falha inesperada no teste de memoria."
+                "ERRO: falha inesperada em memoria."
         );
     }
 }
@@ -391,7 +389,7 @@ Java_com_pesnative_NativeRuntime_nativeAllocate(
         return 0;
     }
 
-    size_t size = static_cast<size_t>(requestedSize);
+    const size_t size = static_cast<size_t>(requestedSize);
 
     std::lock_guard<std::mutex> lock(allocationMutex);
 
@@ -543,7 +541,7 @@ Java_com_pesnative_NativeRuntime_nativeFreeAll(
 
     std::lock_guard<std::mutex> lock(allocationMutex);
 
-    jint count = static_cast<jint>(allocations.size());
+    const jint count = static_cast<jint>(allocations.size());
 
     for (auto& entry : allocations) {
         std::free(entry.first);
@@ -569,7 +567,7 @@ Java_com_pesnative_NativeRuntime_nativeCreateThread(
         return -1;
     }
 
-    int id = generateThreadId();
+    const int id = generateThreadId();
     if (id <= 0) return -1;
 
     std::shared_ptr<NativeWorker> worker;
@@ -804,7 +802,7 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
 
     if (nativeTasks.size() >= MAX_TASKS) return -1;
 
-    int id = generateTaskId();
+    const int id = generateTaskId();
     if (id <= 0) return -1;
 
     try {
@@ -878,7 +876,7 @@ Java_com_pesnative_NativeRuntime_nativeClearFinishedTasks(
     for (auto it = nativeTasks.begin();
          it != nativeTasks.end();) {
 
-        TaskState state = it->second->state;
+        const TaskState state = it->second->state;
 
         if (state == TaskState::COMPLETED ||
             state == TaskState::CANCELLED) {
@@ -952,7 +950,7 @@ Java_com_pesnative_NativeRuntime_nativeGetTaskProgress(
 // JNI: CARREGADOR PE POR BYTEARRAY
 // ==================================================
 
-// Teste antigo: mantém o limite de 64 MiB.
+// Mantém o limite de 64 MiB.
 // Não executa o entry point nem instruções x86-64.
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -979,9 +977,7 @@ Java_com_pesnative_PeLoader_nativeTest(
             fileBytes, nullptr
     );
 
-    if (bytes == nullptr) {
-        return nullptr;
-    }
+    if (bytes == nullptr) return nullptr;
 
     std::string report;
 
@@ -990,8 +986,8 @@ Java_com_pesnative_PeLoader_nativeTest(
                 reinterpret_cast<const unsigned char*>(bytes),
                 static_cast<std::size_t>(length)
         );
-    } catch (const std::exception& e) {
-        report = std::string("ERRO NO PE LOADER: ") + e.what();
+    } catch (const std::exception&) {
+        report = "ERRO NO PE LOADER.";
     } catch (...) {
         report = "ERRO: falha inesperada no PE Loader.";
     }
@@ -1030,13 +1026,358 @@ Java_com_pesnative_PeLoader_nativeTestFd(
 
     try {
         report = testPeLoadFd(fd);
-    } catch (const std::exception& e) {
-        report = std::string("ERRO NO PE LOADER: ") + e.what();
+    } catch (const std::exception&) {
+        report = "ERRO NO PE LOADER.";
     } catch (...) {
         report = "ERRO: falha inesperada no PE Loader.";
     }
 
     return env->NewStringUTF(report.c_str());
+}
+
+// ==================================================
+// TESTE DE ESTABILIDADE DO RUNTIME
+// Recursos privados do teste.
+// ==================================================
+
+namespace {
+
+constexpr int STABILITY_WORKERS = 2;
+constexpr int STABILITY_TASKS = 100;
+constexpr size_t STABILITY_BLOCK_SIZE = 4096;
+
+struct StabilityTask {
+    int id = 0;
+    int64_t limit = 0;
+};
+
+struct StabilityState {
+    std::mutex mutex;
+    std::condition_variable condition;
+
+    std::deque<StabilityTask> queue;
+
+    bool stopping = false;
+
+    int completed = 0;
+    int integrityFailures = 0;
+    int allocationFailures = 0;
+    int workerFailures = 0;
+    int blocksAllocated = 0;
+    int blocksFreed = 0;
+    int workersExited = 0;
+
+    std::vector<bool> seen =
+            std::vector<bool>(STABILITY_TASKS, false);
+};
+
+static int64_t stabilityReadRssKiB() {
+    std::ifstream file("/proc/self/status");
+
+    if (!file.is_open()) return -1;
+
+    std::string line;
+
+    while (std::getline(file, line)) {
+        if (line.compare(0, 6, "VmRSS:") == 0) {
+            std::istringstream input(line.substr(6));
+            int64_t value = -1;
+
+            if (input >> value) return value;
+            return -1;
+        }
+    }
+
+    return -1;
+}
+
+static void stabilityWorker(StabilityState& state) {
+    try {
+        for (;;) {
+            StabilityTask task;
+
+            {
+                std::unique_lock<std::mutex> lock(
+                        state.mutex
+                );
+
+                state.condition.wait(lock, [&] {
+                    return state.stopping ||
+                           !state.queue.empty();
+                });
+
+                if (state.stopping) break;
+
+                task = state.queue.front();
+                state.queue.pop_front();
+            }
+
+            // O bloco pertence exclusivamente ao teste.
+            // unique_ptr garante a liberação mesmo em exceções.
+            std::unique_ptr<void, decltype(&pes_free)> block(
+                    pes_malloc(STABILITY_BLOCK_SIZE),
+                    &pes_free
+            );
+
+            if (!block) {
+                std::lock_guard<std::mutex> lock(state.mutex);
+                ++state.allocationFailures;
+                ++state.completed;
+                continue;
+            }
+
+            auto* bytes = static_cast<uint8_t*>(block.get());
+
+            const uint32_t seed =
+                    static_cast<uint32_t>(task.id + 1);
+
+            for (size_t i = 0; i < STABILITY_BLOCK_SIZE; ++i) {
+                bytes[i] = static_cast<uint8_t>(
+                        (i * 31ULL + seed * 17ULL +
+                         (i >> 3)) & 0xFFULL
+                );
+            }
+
+            bool valid = true;
+
+            for (size_t i = 0; i < STABILITY_BLOCK_SIZE; ++i) {
+                const uint8_t expected =
+                        static_cast<uint8_t>(
+                                (i * 31ULL + seed * 17ULL +
+                                 (i >> 3)) & 0xFFULL
+                        );
+
+                if (bytes[i] != expected) {
+                    valid = false;
+                    break;
+                }
+            }
+
+            block.reset();
+
+            int64_t sum = 0;
+
+            for (int64_t i = 1; i <= task.limit; ++i) {
+                sum += i;
+            }
+
+            const int64_t expectedSum =
+                    task.limit * (task.limit + 1) / 2;
+
+            {
+                std::lock_guard<std::mutex> lock(state.mutex);
+
+                ++state.blocksAllocated;
+                ++state.blocksFreed;
+
+                if (!valid || sum != expectedSum) {
+                    ++state.integrityFailures;
+                }
+
+                if (task.id < 0 ||
+                    task.id >= STABILITY_TASKS ||
+                    state.seen[task.id]) {
+
+                    ++state.integrityFailures;
+                } else {
+                    state.seen[task.id] = true;
+                }
+
+                ++state.completed;
+            }
+
+            state.condition.notify_all();
+        }
+    } catch (...) {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        ++state.workerFailures;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        ++state.workersExited;
+    }
+
+    state.condition.notify_all();
+}
+
+// Encerra somente as threads criadas pelo teste.
+struct StabilityWorkerGuard {
+    StabilityState& state;
+    std::vector<std::thread>& workers;
+
+    void stopAndJoin() {
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+            state.stopping = true;
+        }
+
+        state.condition.notify_all();
+
+        for (auto& worker : workers) {
+            if (worker.joinable()) worker.join();
+        }
+    }
+
+    ~StabilityWorkerGuard() {
+        stopAndJoin();
+    }
+};
+
+static std::string runRuntimeStabilityTest() {
+    StabilityState state;
+    std::vector<std::thread> workers;
+
+    StabilityWorkerGuard guard{state, workers};
+
+    const int64_t rssBefore = stabilityReadRssKiB();
+
+    int created = 0;
+    bool setupFailed = false;
+    bool timedOut = false;
+
+    try {
+        workers.reserve(STABILITY_WORKERS);
+
+        for (int i = 0; i < STABILITY_WORKERS; ++i) {
+            workers.emplace_back([&state] {
+                stabilityWorker(state);
+            });
+
+            ++created;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(state.mutex);
+
+            for (int i = 0; i < STABILITY_TASKS; ++i) {
+                state.queue.push_back({
+                    i,
+                    10000LL + i
+                });
+            }
+        }
+
+        state.condition.notify_all();
+
+        // Evita espera indefinida pela conclusão da fila.
+        {
+            std::unique_lock<std::mutex> lock(state.mutex);
+
+            const bool finished = state.condition.wait_for(
+                    lock,
+                    std::chrono::seconds(30),
+                    [&] {
+                        return state.completed >= STABILITY_TASKS ||
+                               state.workerFailures > 0;
+                    }
+            );
+
+            timedOut = !finished;
+        }
+    } catch (...) {
+        setupFailed = true;
+    }
+
+    guard.stopAndJoin();
+
+    const int64_t rssAfter = stabilityReadRssKiB();
+
+    const int balance =
+            state.blocksAllocated - state.blocksFreed;
+
+    const bool approved =
+            !setupFailed &&
+            !timedOut &&
+            created == STABILITY_WORKERS &&
+            state.workersExited == created &&
+            state.completed == STABILITY_TASKS &&
+            state.blocksAllocated == STABILITY_TASKS &&
+            balance == 0 &&
+            state.allocationFailures == 0 &&
+            state.integrityFailures == 0 &&
+            state.workerFailures == 0;
+
+    std::ostringstream report;
+
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DE ESTABILIDADE DO RUNTIME\n"
+        << "========================================\n"
+        << "Workers solicitados: "
+        << STABILITY_WORKERS << "\n"
+        << "Workers criados: "
+        << created << "\n"
+        << "Workers encerrados: "
+        << state.workersExited << "\n"
+        << "Tarefas solicitadas: "
+        << STABILITY_TASKS << "\n"
+        << "Tarefas processadas: "
+        << state.completed << "\n"
+        << "Tamanho por bloco: "
+        << STABILITY_BLOCK_SIZE << " bytes\n"
+        << "Blocos alocados: "
+        << state.blocksAllocated << "\n"
+        << "Blocos liberados: "
+        << state.blocksFreed << "\n"
+        << "Saldo de blocos do teste: "
+        << balance << "\n"
+        << "Falhas de alocacao: "
+        << state.allocationFailures << "\n"
+        << "Falhas de integridade: "
+        << state.integrityFailures << "\n"
+        << "Falhas de workers: "
+        << state.workerFailures << "\n"
+        << "Falha na preparacao: "
+        << (setupFailed ? "SIM" : "NAO") << "\n"
+        << "Tempo limite excedido: "
+        << (timedOut ? "SIM" : "NAO") << "\n\n";
+
+    if (rssBefore >= 0 && rssAfter >= 0) {
+        report
+            << "RSS antes: " << rssBefore << " KiB\n"
+            << "RSS depois: " << rssAfter << " KiB\n"
+            << "Variacao RSS: "
+            << (rssAfter - rssBefore) << " KiB\n\n";
+    } else {
+        report << "RSS: indisponivel\n\n";
+    }
+
+    report
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO")
+        << "\n"
+        << "Escopo: workers, fila e blocos privados "
+           "deste teste\n"
+        << "Fila global: NAO ALTERADA\n"
+        << "Vazamentos globais: NAO VALIDADOS\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: TESTE DE ESTABILIDADE DO RUNTIME
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeRuntimeStabilityReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report = runRuntimeStabilityTest();
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste de estabilidade."
+        );
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no runtime."
+        );
+    }
 }
 
 // ==================================================
