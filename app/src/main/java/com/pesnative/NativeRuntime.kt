@@ -53,8 +53,9 @@ object NativeRuntime {
         try {
             System.loadLibrary(LIBRARY_NAME)
 
+            message =
+                "Biblioteca nativa carregada e JNI funcionando."
             state = RuntimeState.LOADED
-            message = "Biblioteca nativa carregada e JNI funcionando."
 
         } catch (e: UnsatisfiedLinkError) {
             state = RuntimeState.ERROR
@@ -74,7 +75,8 @@ object NativeRuntime {
         return RuntimeInfo(
             state = state,
             libraryName = LIBRARY_NAME,
-            architecture = System.getProperty("os.arch") ?: "Desconhecida",
+            architecture = System.getProperty("os.arch")
+                ?: "Desconhecida",
             message = message
         )
     }
@@ -114,6 +116,42 @@ object NativeRuntime {
 
     fun testMemory(): Boolean {
         return isLoaded() && nativeTestMemory()
+    }
+
+    // ==========================================
+    // TESTE AVANÇADO DE MEMÓRIA DO RUNTIME
+    // ==========================================
+
+    private external fun nativeMemoryRuntimeReport(): String
+
+    /**
+     * Executa o teste de memória implementado
+     * em MemoryRuntimeTest.h e retorna o relatório.
+     */
+    fun testMemoryRuntime(): String {
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+            nativeMemoryRuntimeReport()
+
+        } catch (e: UnsatisfiedLinkError) {
+            "PES 2019 NATIVE\n" +
+                    "TESTE DE MEMÓRIA DO RUNTIME\n" +
+                    "========================================\n" +
+                    "Erro JNI: função nativa indisponível.\n" +
+                    (e.message ?: "Erro desconhecido")
+
+        } catch (e: Exception) {
+            "PES 2019 NATIVE\n" +
+                    "TESTE DE MEMÓRIA DO RUNTIME\n" +
+                    "========================================\n" +
+                    "Erro durante o teste: " +
+                    (e.message ?: "Erro desconhecido")
+        }
     }
 
     // ==========================================
@@ -184,10 +222,6 @@ object NativeRuntime {
         seed: Int
     ): Boolean
 
-    /**
-     * Grava um padrão determinístico em um bloco
-     * de memória nativa previamente alocado.
-     */
     fun fillMemoryPattern(
         address: Long,
         size: Long,
@@ -199,10 +233,6 @@ object NativeRuntime {
                 nativeFillMemoryPattern(address, size, seed)
     }
 
-    /**
-     * Verifica se o padrão gravado no bloco
-     * de memória continua íntegro.
-     */
     fun verifyMemoryPattern(
         address: Long,
         size: Long,
