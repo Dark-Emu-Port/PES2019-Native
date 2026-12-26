@@ -3,14 +3,14 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include <algorithm>
-#include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <new>
 #include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -35,15 +35,12 @@ struct Region {
     void* base = nullptr;
     std::size_t size = 0;
 
-    // Estado e protecao de cada pagina.
     std::vector<std::uint8_t> committed;
     std::vector<std::uint32_t> protection;
 };
 
 std::mutex regionMutex;
-
 std::map<std::uintptr_t, Region> regions;
-
 std::size_t totalReserved = 0;
 
 // ======================================================
@@ -192,6 +189,12 @@ void* pageAddress(
 }
 
 // ======================================================
+// FECHAMENTO DO NAMESPACE ANONIMO
+// ======================================================
+
+} // namespace
+
+// ======================================================
 // VIRTUAL ALLOC
 // ======================================================
 
@@ -246,7 +249,6 @@ void* virtualAlloc(
             return nullptr;
         }
 
-        // Esta versao exige paginas ainda reservadas.
         for (std::size_t i = first;
              i < first + count; ++i) {
             if (region.committed[i] != 0) {
@@ -407,7 +409,6 @@ bool virtualFree(
 
     Region& region = it->second;
 
-    // Tamanho zero: desconfirmar a reserva inteira.
     if (size == 0) {
         if (address != region.base) {
             return false;
@@ -438,8 +439,6 @@ bool virtualFree(
         return false;
     }
 
-    // Descarta o conteudo fisico das paginas.
-    // A reserva de enderecos permanece ativa.
     const bool discarded =
         madvise(start, length, MADV_DONTNEED) == 0;
 
@@ -498,7 +497,6 @@ bool virtualProtect(
         return false;
     }
 
-    // Todas as paginas devem estar confirmadas.
     for (std::size_t i = first;
          i < first + count; ++i) {
         if (region.committed[i] == 0) {
@@ -572,7 +570,6 @@ bool virtualQuery(
     std::size_t first = index;
     std::size_t end = index + 1;
 
-    // Expandir para paginas contiguas equivalentes.
     while (first > 0 &&
            region.committed[first - 1] == state &&
            region.protection[first - 1] == protection) {
