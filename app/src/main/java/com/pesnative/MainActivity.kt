@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -363,6 +364,10 @@ class MainActivity : Activity() {
 
         button("Teste de relocações PE") {
             testPeRelocations()
+        }
+
+        button("Teste do carregador PE nativo") {
+            showPeLoaderSelection()
         }
 
         button("Analisar pasta do jogo") {
@@ -5844,6 +5849,104 @@ class MainActivity : Activity() {
                     if (result.first) "Cabeçalho PE analisado" else "Resultado do cabeçalho PE",
                     result.second, false
                 )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DO CARREGADOR PE NATIVO (SEM EXECUÇÃO)
+    // ==========================================
+
+    private fun showPeLoaderSelection() {
+        if (analyzing) return
+        val tree = folderUri()
+        if (tree == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        val files = mutableListOf<Pair<String, Uri>>()
+        try {
+            val rootId = DocumentsContract.getTreeDocumentId(tree)
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
+            val columns = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            val cursor = contentResolver.query(children, columns, null, null, null)
+                ?: throw IllegalStateException("Não foi possível listar a pasta.")
+            cursor.use {
+                while (it.moveToNext()) {
+                    val id = it.getString(0) ?: continue
+                    val name = it.getString(1) ?: continue
+                    val mime = it.getString(2)
+                    if (mime != DocumentsContract.Document.MIME_TYPE_DIR &&
+                        name.endsWith(".exe", ignoreCase = true)) {
+                        files.add(name to DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            message("Erro ao listar executáveis", e.message ?: "Erro desconhecido.")
+            return
+        }
+        if (files.isEmpty()) {
+            message("Carregador PE", "Nenhum executável .exe encontrado na raiz da pasta.")
+            return
+        }
+        files.sortBy { it.first.lowercase(Locale.ROOT) }
+        AlertDialog.Builder(this)
+            .setTitle("Selecionar executável para teste PE")
+            .setItems(files.map { it.first }.toTypedArray()) { _, index ->
+                val selected = files[index]
+                runPeLoaderTest(selected.first, selected.second)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun runPeLoaderTest(name: String, document: Uri) {
+        if (analyzing) return
+        startLoading("Teste do carregador PE", "Arquivo: $name\n\nValidando e mapeando a imagem PE, sem executar o jogo.")
+        val resolver = applicationContext.contentResolver
+        Thread {
+            val report = try {
+                val limit = 64 * 1024 * 1024
+                val sizeColumn = arrayOf(android.provider.DocumentsContract.Document.COLUMN_SIZE)
+                val size = resolver.query(document, sizeColumn, null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+                } ?: -1L
+                if (size > limit.toLong()) {
+                    "Arquivo: $name\nTamanho: $size bytes\n" +
+                    "TESTE NÃO EXECUTADO: limite de entrada de 64 MB excedido."
+                } else {
+                    val input = resolver.openInputStream(document)
+                        ?: throw IllegalStateException("Não foi possível abrir o arquivo.")
+                    val bytes = input.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            if (output.size().toLong() + count > limit.toLong()) {
+                                throw IllegalArgumentException("Arquivo excede o limite de 64 MB.")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    "PES 2019 NATIVE\nTESTE DO CARREGADOR PE\n" +
+                    "========================================\n" +
+                    "Arquivo: $name\nEntrada: ${bytes.size} bytes\n\n" + PeLoader.test(bytes)
+                }
+            } catch (e: Exception) {
+                "ERRO NO TESTE DO CARREGADOR PE\nArquivo: $name\n${e.message ?: "Erro desconhecido."}"
+            } catch (e: LinkageError) {
+                "ERRO JNI NO CARREGADOR PE\n${e.message}"
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport("Resultado do carregador PE", report, false)
             }
         }.start()
     }
