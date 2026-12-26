@@ -256,6 +256,14 @@ class MainActivity : Activity() {
             checkGame()
         }
 
+        button("Diagnóstico completo") {
+            runCompleteDiagnostic()
+        }
+
+        button("Teste de estresse") {
+            showStressTests()
+        }
+
         button("Diagnóstico do Runtime Nativo") {
             showNativeRuntime()
         }
@@ -385,6 +393,80 @@ class MainActivity : Activity() {
     // ==========================================
     // DIAGNÓSTICO DO RUNTIME NATIVO
     // ==========================================
+
+    private fun runCompleteDiagnostic() {
+        if (analyzing) return
+        startLoading("Diagnóstico completo", "Executando testes funcionais. Aguarde.")
+        Thread {
+            val report = StringBuilder("PES 2019 NATIVE\nDIAGNÓSTICO COMPLETO\n========================\n")
+            try {
+                val runtime = NativeRuntime.initialize()
+                report.append("Runtime: ${runtime.state}\n${runtime.message}\n${runtime.nativeInfo}\n")
+                if (runtime.state == NativeRuntime.RuntimeState.LOADED) {
+                    fun section(name: String, test: () -> String) {
+                        report.append("\n--- $name ---\n")
+                        try {
+                            report.append(test()).append('\n')
+                        } catch (e: Exception) {
+                            report.append("Falha: ${e.message}\n")
+                        } catch (e: LinkageError) {
+                            report.append("Erro JNI: ${e.message}\n")
+                        }
+                    }
+                    section("Memória básica") {
+                        if (NativeRuntime.testMemory()) "APROVADO" else "FALHOU"
+                    }
+                    section("Runtime de memória") { NativeRuntime.testMemoryRuntime() }
+                    section("Ciclos e vazamentos") { NativeRuntime.testMemoryLeaks() }
+                    section("Compatibilidade de memória Windows") { NativeRuntime.testWindowsMemoryCompatibility() }
+                    section("Estabilidade do runtime") { NativeRuntime.testRuntimeStability() }
+                    section("Tradutor x86-64 → ARM64") { NativeRuntime.testTranslator() }
+                } else {
+                    report.append("Testes ignorados: runtime indisponível.\n")
+                }
+            } catch (e: Exception) {
+                report.append("Erro: ${e.message}\n")
+            } catch (e: LinkageError) {
+                report.append("Erro JNI: ${e.message}\n")
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport("Diagnóstico completo", report.toString(), false)
+            }
+        }.start()
+    }
+
+    private fun showStressTests() {
+        if (analyzing) return
+        val labels = arrayOf(
+            "Memória: 128 MB",
+            "Memória: 4.096 blocos",
+            "Fila: 256 tarefas",
+            "Estresse repetitivo: 10 ciclos",
+            "Estresse de memória: 20 ciclos",
+            "Concorrência JNI: 8 workers"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Teste de estresse")
+            .setItems(labels) { _, index ->
+                AlertDialog.Builder(this)
+                    .setTitle(labels[index])
+                    .setMessage("Este teste pode consumir bastante memória e processamento. Encerre outras tarefas antes de continuar.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Executar") { _, _ ->
+                        when (index) {
+                            0 -> confirmNativeMemoryTotalLimitTest()
+                            1 -> testNativeMemoryAllocationCapacity()
+                            2 -> testNativeQueueCapacity()
+                            3 -> testNativeRepeatedStress()
+                            4 -> testNativeMemoryStress()
+                            5 -> testNativeMemoryConcurrency()
+                        }
+                    }
+                    .show()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
 
     private fun showNativeRuntime() {
         if (analyzing) return
