@@ -334,6 +334,10 @@ class MainActivity : Activity() {
             testNativeMemoryFragmentation()
         }
 
+        button("Teste de memória do runtime") {
+            testNativeMemoryRuntime()
+        }
+
         button("Teste de integridade e liberação individual da memória nativa") {
             testNativeMemoryIntegrity()
         }
@@ -414,6 +418,37 @@ class MainActivity : Activity() {
     // ==========================================
     // DIAGNÓSTICO DO RUNTIME NATIVO
     // ==========================================
+
+    // ==========================================
+    // TESTE DE MEMÓRIA DO RUNTIME
+    // ==========================================
+
+    private fun testNativeMemoryRuntime() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste de memória do runtime",
+            "Executando o teste nativo de memória do runtime.\\n\\n" +
+                "Aguarde a conclusão para visualizar o relatório."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testMemoryRuntime()
+            } catch (e: LinkageError) {
+                "Erro JNI no teste de memória do runtime.\\n" +
+                    (e.message ?: "Erro desconhecido.")
+            } catch (e: Exception) {
+                "Erro no teste de memória do runtime.\\n" +
+                    (e.message ?: "Erro desconhecido.")
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+                showReport("Teste de memória do runtime", report, false)
+            }
+        }.start()
+    }
 
     private fun showNativeRuntime() {
         if (analyzing) return
