@@ -24,6 +24,7 @@
 #include "MemoryRuntimeTest.h"
 #include "MemoryLeakTest.h"
 #include "WindowsMemoryCompat.h"
+#include "TranslatorTest.h"
 
 // ==================================================
 // GERENCIADOR DE MEMÓRIA
@@ -1413,4 +1414,15 @@ Java_com_pesnative_NativeRuntime_nativeWindowsMemoryReport(
 extern "C" JNIEXPORT jint JNICALL
 JNI_OnLoad(JavaVM*, void*) {
     return JNI_VERSION_1_6;
+}
+
+// Diagnostico do tradutor (sem executar o codigo gerado).
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeTranslatorReport(JNIEnv* env, jobject) {
+    try {
+        const std::string report = pesx64::translatorTestReport();
+        return env->NewStringUTF(report.c_str());
+    } catch (...) {
+        return env->NewStringUTF("ERRO: falha no diagnostico do tradutor.");
+    }
 }
