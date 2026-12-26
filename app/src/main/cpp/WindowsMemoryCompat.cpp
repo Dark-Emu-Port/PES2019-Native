@@ -3,14 +3,14 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#include <cstddef>
+#include <algorithm>
+#include <cerrno>
 #include <cstdint>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <new>
 #include <sstream>
-#include <string>
 #include <utility>
 #include <vector>
 
