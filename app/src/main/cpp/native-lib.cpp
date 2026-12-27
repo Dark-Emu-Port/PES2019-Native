@@ -300,7 +300,9 @@ Java_com_pesnative_NativeRuntime_nativeGetInfo(
         "Teste de memoria UCRTBASE: Integrado\n"
         "Teste de ciclos de memoria: Integrado\n"
         "Teste de estabilidade: Integrado\n"
-        "Compatibilidade de memoria Windows: Integrada"
+        "Compatibilidade de memoria Windows: Integrada\n"
+        "Diagnostico do tradutor: Integrado\n"
+        "Teste isolado das funcoes UCRT: Integrado"
     );
 }
 
@@ -1116,7 +1118,7 @@ static void stabilityWorker(StabilityState& state) {
             }
 
             // O bloco pertence exclusivamente ao teste.
-            // unique_ptr garante a liberação mesmo em exceções.
+            // unique_ptr garante a liberação em exceções.
             std::unique_ptr<void, decltype(&pes_free)> block(
                     pes_malloc(STABILITY_BLOCK_SIZE),
                     &pes_free
@@ -1126,6 +1128,7 @@ static void stabilityWorker(StabilityState& state) {
                 std::lock_guard<std::mutex> lock(state.mutex);
                 ++state.allocationFailures;
                 ++state.completed;
+                state.condition.notify_all();
                 continue;
             }
 
@@ -1408,21 +1411,248 @@ Java_com_pesnative_NativeRuntime_nativeWindowsMemoryReport(
 }
 
 // ==================================================
+// JNI: DIAGNÓSTICO DO TRADUTOR
+// ==================================================
+
+// Diagnóstico sem executar o código gerado.
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeTranslatorReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report =
+                pesx64::translatorTestReport();
+
+        return env->NewStringUTF(report.c_str());
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha no diagnostico do tradutor."
+        );
+    }
+}
+
+// ==================================================
+// NOVO: TESTE ISOLADO DAS FUNÇÕES DE MEMÓRIA UCRT
+// ==================================================
+
+namespace {
+
+static std::string runUcrtMemoryFunctionsTest() {
+
+    constexpr size_t INITIAL_SIZE = 256;
+    constexpr size_t EXPANDED_SIZE = 1024;
+    constexpr size_t ZERO_COUNT = 32;
+    constexpr size_t ZERO_SIZE = sizeof(uint32_t);
+
+    bool mallocOk = false;
+    bool callocOk = false;
+    bool reallocOk = false;
+    bool freeOk = false;
+    bool overflowOk = false;
+    bool rejectedReallocOk = false;
+
+    size_t allocatedBlocks = 0;
+    size_t freedBlocks = 0;
+
+    std::unique_ptr<void, decltype(&pes_free)> block(
+            pes_malloc(INITIAL_SIZE),
+            &pes_free
+    );
+
+    if (block) {
+        ++allocatedBlocks;
+
+        auto* bytes = static_cast<uint8_t*>(block.get());
+
+        for (size_t i = 0; i < INITIAL_SIZE; ++i) {
+            bytes[i] = static_cast<uint8_t>(
+                    (i * 31 + 17) & 0xFF
+            );
+        }
+
+        mallocOk = true;
+
+        for (size_t i = 0; i < INITIAL_SIZE; ++i) {
+            const uint8_t expected =
+                    static_cast<uint8_t>(
+                            (i * 31 + 17) & 0xFF
+                    );
+
+            if (bytes[i] != expected) {
+                mallocOk = false;
+                break;
+            }
+        }
+
+        // Uma tentativa rejeitada não deve liberar
+        // nem modificar o bloco original.
+        void* rejected = pes_realloc(
+                block.get(),
+                MAX_BLOCK_SIZE + 1
+        );
+
+        if (rejected == nullptr) {
+            rejectedReallocOk = true;
+
+            for (size_t i = 0; i < INITIAL_SIZE; ++i) {
+                const uint8_t expected =
+                        static_cast<uint8_t>(
+                                (i * 31 + 17) & 0xFF
+                        );
+
+                if (bytes[i] != expected) {
+                    rejectedReallocOk = false;
+                    break;
+                }
+            }
+        } else {
+            // Se o bloco tiver sido realocado, a posse
+            // deve acompanhar o novo endereço.
+            block.release();
+            block.reset(rejected);
+        }
+
+        void* resized = pes_realloc(
+                block.get(),
+                EXPANDED_SIZE
+        );
+
+        if (resized != nullptr) {
+            block.release();
+            block.reset(resized);
+
+            const auto* resizedBytes =
+                    static_cast<const uint8_t*>(block.get());
+
+            reallocOk = true;
+
+            for (size_t i = 0; i < INITIAL_SIZE; ++i) {
+                const uint8_t expected =
+                        static_cast<uint8_t>(
+                                (i * 31 + 17) & 0xFF
+                        );
+
+                if (resizedBytes[i] != expected) {
+                    reallocOk = false;
+                    break;
+                }
+            }
+        }
+
+        block.reset();
+        ++freedBlocks;
+    }
+
+    std::unique_ptr<void, decltype(&pes_free)> zeroBlock(
+            pes_calloc(ZERO_COUNT, ZERO_SIZE),
+            &pes_free
+    );
+
+    if (zeroBlock) {
+        ++allocatedBlocks;
+
+        const auto* bytes =
+                static_cast<const uint8_t*>(zeroBlock.get());
+
+        callocOk = true;
+
+        for (size_t i = 0; i < ZERO_COUNT * ZERO_SIZE; ++i) {
+            if (bytes[i] != 0) {
+                callocOk = false;
+                break;
+            }
+        }
+
+        zeroBlock.reset();
+        ++freedBlocks;
+    }
+
+    void* overflow = pes_calloc(SIZE_MAX, 2);
+
+    overflowOk = (overflow == nullptr);
+
+    if (overflow != nullptr) {
+        pes_free(overflow);
+    }
+
+    freeOk = allocatedBlocks == 2 &&
+             freedBlocks == allocatedBlocks;
+
+    const bool approved =
+            mallocOk &&
+            callocOk &&
+            reallocOk &&
+            freeOk &&
+            overflowOk &&
+            rejectedReallocOk;
+
+    auto status = [](bool ok) -> const char* {
+        return ok ? "OK" : "FALHOU";
+    };
+
+    std::ostringstream report;
+
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES DE MEMORIA UCRT\n"
+        << "========================================\n"
+        << "malloc: " << status(mallocOk) << "\n"
+        << "calloc: " << status(callocOk) << "\n"
+        << "realloc: " << status(reallocOk) << "\n"
+        << "free: " << status(freeOk) << "\n"
+        << "Overflow calloc: " << status(overflowOk) << "\n"
+        << "Realloc rejeitado: "
+        << status(rejectedReallocOk) << "\n"
+        << "Blocos alocados: " << allocatedBlocks << "\n"
+        << "Blocos liberados: " << freedBlocks << "\n"
+        << "Saldo de blocos do teste: "
+        << (allocatedBlocks - freedBlocks) << "\n\n"
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO")
+        << "\n"
+        << "Escopo: funcoes locais de memoria\n"
+        << "Registro UCRT: NAO ALTERADO\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: RELATÓRIO DAS FUNÇÕES DE MEMÓRIA UCRT
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtMemoryFunctionsReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report =
+                runUcrtMemoryFunctionsTest();
+
+        return env->NewStringUTF(report.c_str());
+
+    } catch (const std::exception&) {
+
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes UCRT."
+        );
+
+    } catch (...) {
+
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste UCRT."
+        );
+    }
+}
+
+// ==================================================
 // INICIALIZAÇÃO JNI
 // ==================================================
 
 extern "C" JNIEXPORT jint JNICALL
 JNI_OnLoad(JavaVM*, void*) {
     return JNI_VERSION_1_6;
-}
-
-// Diagnostico do tradutor (sem executar o codigo gerado).
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_pesnative_NativeRuntime_nativeTranslatorReport(JNIEnv* env, jobject) {
-    try {
-        const std::string report = pesx64::translatorTestReport();
-        return env->NewStringUTF(report.c_str());
-    } catch (...) {
-        return env->NewStringUTF("ERRO: falha no diagnostico do tradutor.");
-    }
 }
