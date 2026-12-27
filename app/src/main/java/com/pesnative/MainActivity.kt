@@ -362,6 +362,61 @@ class MainActivity : Activity() {
             validateNativePeLoader()
         }
 
+        button("Abrir sessão PE") {
+            runPeSessionAction("Abrir sessão PE") {
+                val treeUri = folderUri()
+                if (treeUri == null || !hasFolderAccess()) {
+                    "Selecione novamente a pasta do jogo."
+                } else {
+                    val resolver = applicationContext.contentResolver
+                    val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+                    val projection = arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE
+                    )
+                    var executable: Uri? = null
+                    val cursor = resolver.query(children, projection, null, null, null)
+                        ?: throw IllegalStateException("Não foi possível listar a pasta.")
+                    cursor.use {
+                        val id = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val name = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        val type = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                        while (it.moveToNext()) {
+                            if (it.getString(name).equals("PES2019.exe", ignoreCase = true) &&
+                                it.getString(type) != DocumentsContract.Document.MIME_TYPE_DIR
+                            ) {
+                                executable = DocumentsContract.buildDocumentUriUsingTree(treeUri, it.getString(id))
+                                break
+                            }
+                        }
+                    }
+                    val uri = executable
+                    if (uri == null) "PES2019.exe não encontrado na raiz da pasta."
+                    else PeSession.open(applicationContext, uri)
+                }
+            }
+        }
+
+        button("Status da sessão PE") {
+            runPeSessionAction("Status da sessão PE") {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state == NativeRuntime.RuntimeState.LOADED) PeSession.status()
+                else runtime.message
+            }
+        }
+
+        button("Fechar sessão PE") {
+            runPeSessionAction("Fechar sessão PE") {
+                val runtime = NativeRuntime.initialize()
+                if (runtime.state == NativeRuntime.RuntimeState.LOADED) {
+                    PeSession.close()
+                    "Solicitação de fechamento concluída."
+                } else runtime.message
+            }
+        }
+
         button("Analisar pasta do jogo") {
             showFolderReport()
         }
@@ -5786,6 +5841,23 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (finishLoading()) showReport("Diagnóstico do tradutor", report, false)
+            }
+        }.start()
+    }
+
+    private fun runPeSessionAction(title: String, action: () -> String) {
+        if (analyzing) return
+        startLoading(title, "Aguarde a operação da sessão PE.")
+        Thread {
+            val report = try {
+                action()
+            } catch (e: Exception) {
+                "Erro: ${e.message ?: "Falha desconhecida."}"
+            } catch (e: LinkageError) {
+                "Erro JNI: ${e.message ?: "Falha na ligação nativa."}"
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport(title, report, false)
             }
         }.start()
     }
