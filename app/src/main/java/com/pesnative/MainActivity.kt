@@ -281,6 +281,10 @@ class MainActivity : Activity() {
             showNativeMemoryManager()
         }
 
+        button("Testar funções de memória UCRT") {
+            testUcrtMemoryFunctions()
+        }
+
         button("Gerenciador de Threads Nativas") {
             showNativeThreadManager()
         }
@@ -5823,6 +5827,52 @@ class MainActivity : Activity() {
                 showReport(
                     if (approved) "Capacidade máxima aprovada"
                     else "Resultado do teste de capacidade",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
+    // ==========================================
+
+    private fun testUcrtMemoryFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções de memória UCRT",
+            "Validando malloc, calloc, realloc e free " +
+                "por meio da camada de compatibilidade nativa."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtMemoryFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE MEMÓRIA UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE MEMÓRIA UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved = report.contains("APROVADO", ignoreCase = true) &&
+                    !report.contains("REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) "Funções de memória UCRT aprovadas"
+                    else "Resultado do teste de memória UCRT",
                     report,
                     false
                 )
