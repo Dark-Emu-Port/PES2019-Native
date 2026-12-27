@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
@@ -351,6 +352,10 @@ class MainActivity : Activity() {
 
         button("Teste de mapeamento das seções PE") {
             testPeImageMapping()
+        }
+
+        button("Validar carregador PE nativo") {
+            validateNativePeLoader()
         }
 
         button("Analisar pasta do jogo") {
@@ -5777,6 +5782,64 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (finishLoading()) showReport("Diagnóstico do tradutor", report, false)
+            }
+        }.start()
+    }
+
+    private fun validateNativePeLoader() {
+        if (analyzing) return
+        val treeUri = folderUri()
+        if (treeUri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading(
+            "Carregador PE nativo",
+            "Localizando e validando PES2019.exe.\n\nO código do jogo não será executado."
+        )
+        val resolver = applicationContext.contentResolver
+        val ctx = applicationContext
+        Thread {
+            val report = try {
+                val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                var executableUri: Uri? = null
+                val cursor = resolver.query(childrenUri, projection, null, null, null)
+                    ?: throw IllegalStateException("Não foi possível listar a pasta.")
+                cursor.use {
+                    val idIndex = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIndex = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val typeIndex = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    while (it.moveToNext()) {
+                        if (it.getString(nameIndex).equals("PES2019.exe", ignoreCase = true) &&
+                            it.getString(typeIndex) != DocumentsContract.Document.MIME_TYPE_DIR
+                        ) {
+                            executableUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, it.getString(idIndex))
+                            break
+                        }
+                    }
+                }
+                val uri = executableUri
+                if (uri == null) {
+                    "RESULTADO: NÃO VALIDADO\nPES2019.exe não encontrado na raiz da pasta."
+                } else {
+                    "PES 2019 NATIVE\nVALIDAÇÃO DO CARREGADOR PE NATIVO\n" +
+                        "========================================\n" +
+                        "Arquivo: PES2019.exe\nMétodo: descritor de arquivo\n\n" +
+                        PeLoader.testFile(ctx, uri) + "\n\nExecução do jogo: NÃO"
+                }
+            } catch (e: Exception) {
+                "ERRO NA VALIDAÇÃO PE\n" + (e.message ?: "Falha desconhecida.")
+            } catch (e: LinkageError) {
+                "ERRO JNI\n" + (e.message ?: "Falha na ligação nativa.")
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport("Validação do carregador PE", report, false)
             }
         }.start()
     }
