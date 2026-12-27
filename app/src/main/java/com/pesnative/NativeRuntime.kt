@@ -65,7 +65,7 @@ object NativeRuntime {
     private external fun nativeRuntimeStabilityReport(): String
 
     // ==================================================
-    // JNI: COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
     private external fun nativeWindowsMemoryReport(): String
@@ -216,6 +216,7 @@ object NativeRuntime {
         } catch (e: UnsatisfiedLinkError) {
 
             runtimeState = RuntimeState.ERROR
+            nativeInfo = ""
             errorMessage =
                 "Erro ao carregar biblioteca nativa: ${e.message}"
 
@@ -228,6 +229,7 @@ object NativeRuntime {
         } catch (e: SecurityException) {
 
             runtimeState = RuntimeState.ERROR
+            nativeInfo = ""
             errorMessage =
                 "Permissão negada ao carregar biblioteca: ${e.message}"
 
@@ -240,6 +242,7 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             runtimeState = RuntimeState.ERROR
+            nativeInfo = ""
             errorMessage =
                 "Falha na inicialização do runtime: ${e.message}"
 
@@ -304,6 +307,7 @@ object NativeRuntime {
 
         if (runtimeState != RuntimeState.LOADED) {
             runtimeState = RuntimeState.UNINITIALIZED
+            nativeInfo = ""
         }
 
         errorMessage = ""
@@ -332,6 +336,10 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DE MEMÓRIA UCRTBASE
+    //
+    // O relatório é produzido pelo código nativo.
+    // Os testes de malloc/calloc/realloc/free devem
+    // ser integrados ao nativeMemoryRuntimeReport().
     // ==================================================
 
     fun testMemoryRuntime(): String {
@@ -394,12 +402,17 @@ object NativeRuntime {
     }
 
     // ==================================================
-    // TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    // TESTE DO TRADUTOR
     // ==================================================
 
     fun testTranslator(): String {
+
         val runtime = initialize()
-        if (runtime.state != RuntimeState.LOADED) return runtime.message
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
         return try {
             nativeTranslatorReport()
         } catch (e: UnsatisfiedLinkError) {
@@ -408,6 +421,10 @@ object NativeRuntime {
             "Falha no diagnóstico do tradutor: ${e.message}"
         }
     }
+
+    // ==================================================
+    // TESTE DE COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    // ==================================================
 
     fun testWindowsMemoryCompatibility(): String {
 
@@ -438,7 +455,9 @@ object NativeRuntime {
             return 0L
         }
 
-        if (size <= 0L) return 0L
+        if (size <= 0L) {
+            return 0L
+        }
 
         return try {
             nativeAllocate(size)
@@ -876,6 +895,7 @@ object NativeRuntime {
     // COMPATIBILIDADE COM WORKERS ANTIGOS
     // ==================================================
 
+    @Synchronized
     fun startWorker(): Boolean {
 
         if (legacyWorkerId > 0 &&
@@ -889,6 +909,7 @@ object NativeRuntime {
         return legacyWorkerId > 0
     }
 
+    @Synchronized
     fun stopWorker(): Boolean {
 
         val id = legacyWorkerId
