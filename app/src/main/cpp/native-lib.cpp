@@ -1008,14 +1008,6 @@ Java_com_pesnative_PeLoader_nativeTest(
 // JNI: CARREGADOR PE POR DESCRITOR
 // ==================================================
 
-// O Kotlin mantém o ParcelFileDescriptor aberto durante
-// esta chamada e fecha o descritor ao terminar.
-//
-// O carregador lê o arquivo por partes, sem criar um
-// ByteArray com o executável inteiro.
-//
-// Não executa o código x86-64 do programa Windows.
-
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pesnative_PeLoader_nativeTestFd(
         JNIEnv* env, jobject, jint fd) {
@@ -1042,7 +1034,6 @@ Java_com_pesnative_PeLoader_nativeTestFd(
 
 // ==================================================
 // TESTE DE ESTABILIDADE DO RUNTIME
-// Recursos privados do teste.
 // ==================================================
 
 namespace {
@@ -1117,8 +1108,6 @@ static void stabilityWorker(StabilityState& state) {
                 state.queue.pop_front();
             }
 
-            // O bloco pertence exclusivamente ao teste.
-            // unique_ptr garante a liberação em exceções.
             std::unique_ptr<void, decltype(&pes_free)> block(
                     pes_malloc(STABILITY_BLOCK_SIZE),
                     &pes_free
@@ -1207,7 +1196,6 @@ static void stabilityWorker(StabilityState& state) {
     state.condition.notify_all();
 }
 
-// Encerra somente as threads criadas pelo teste.
 struct StabilityWorkerGuard {
     StabilityState& state;
     std::vector<std::thread>& workers;
@@ -1266,7 +1254,6 @@ static std::string runRuntimeStabilityTest() {
 
         state.condition.notify_all();
 
-        // Evita espera indefinida pela conclusão da fila.
         {
             std::unique_lock<std::mutex> lock(state.mutex);
 
@@ -1414,8 +1401,6 @@ Java_com_pesnative_NativeRuntime_nativeWindowsMemoryReport(
 // JNI: DIAGNÓSTICO DO TRADUTOR
 // ==================================================
 
-// Diagnóstico sem executar o código gerado.
-
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_pesnative_NativeRuntime_nativeTranslatorReport(
         JNIEnv* env, jobject) {
@@ -1433,7 +1418,7 @@ Java_com_pesnative_NativeRuntime_nativeTranslatorReport(
 }
 
 // ==================================================
-// NOVO: TESTE ISOLADO DAS FUNÇÕES DE MEMÓRIA UCRT
+// TESTE ISOLADO DAS FUNÇÕES DE MEMÓRIA UCRT
 // ==================================================
 
 namespace {
@@ -1485,8 +1470,6 @@ static std::string runUcrtMemoryFunctionsTest() {
             }
         }
 
-        // Uma tentativa rejeitada não deve liberar
-        // nem modificar o bloco original.
         void* rejected = pes_realloc(
                 block.get(),
                 MAX_BLOCK_SIZE + 1
@@ -1507,8 +1490,6 @@ static std::string runUcrtMemoryFunctionsTest() {
                 }
             }
         } else {
-            // Se o bloco tiver sido realocado, a posse
-            // deve acompanhar o novo endereço.
             block.release();
             block.reset(rejected);
         }
@@ -1644,6 +1625,451 @@ Java_com_pesnative_NativeRuntime_nativeUcrtMemoryFunctionsReport(
 
         return env->NewStringUTF(
                 "ERRO: falha inesperada no teste UCRT."
+        );
+    }
+}
+
+// ==================================================
+// IMPLEMENTAÇÕES LOCAIS DE STRINGS UCRT
+// ==================================================
+
+// Estas funções são implementações locais de teste.
+// Não substituem automaticamente a UCRT do Windows
+// nem alteram a IAT do executável PES2019.exe.
+
+namespace pesucrt {
+
+static size_t ucrt_strlen(const char* text) {
+    if (text == nullptr) return 0;
+
+    size_t length = 0;
+
+    while (text[length] != '\0') {
+        ++length;
+    }
+
+    return length;
+}
+
+static int ucrt_strcmp(
+        const char* left,
+        const char* right) {
+
+    if (left == nullptr || right == nullptr) {
+        return left == right ? 0 : (left == nullptr ? -1 : 1);
+    }
+
+    while (*left != '\0' &&
+           *left == *right) {
+        ++left;
+        ++right;
+    }
+
+    const unsigned char a =
+            static_cast<unsigned char>(*left);
+
+    const unsigned char b =
+            static_cast<unsigned char>(*right);
+
+    return static_cast<int>(a) - static_cast<int>(b);
+}
+
+static char* ucrt_strcpy(
+        char* destination,
+        const char* source) {
+
+    if (destination == nullptr || source == nullptr) {
+        return nullptr;
+    }
+
+    char* result = destination;
+
+    while ((*destination++ = *source++) != '\0') {
+        // Cópia até o terminador.
+    }
+
+    return result;
+}
+
+static char* ucrt_strncpy(
+        char* destination,
+        const char* source,
+        size_t count) {
+
+    if (destination == nullptr || source == nullptr) {
+        return nullptr;
+    }
+
+    char* result = destination;
+    size_t i = 0;
+
+    for (; i < count && source[i] != '\0'; ++i) {
+        destination[i] = source[i];
+    }
+
+    // strncpy completa o restante com bytes nulos.
+    for (; i < count; ++i) {
+        destination[i] = '\0';
+    }
+
+    return result;
+}
+
+static char* ucrt_strcat(
+        char* destination,
+        const char* source) {
+
+    if (destination == nullptr || source == nullptr) {
+        return nullptr;
+    }
+
+    char* result = destination;
+
+    while (*destination != '\0') {
+        ++destination;
+    }
+
+    while ((*destination++ = *source++) != '\0') {
+        // Concatenação até o terminador.
+    }
+
+    return result;
+}
+
+static char* ucrt_strchr(
+        const char* text,
+        int character) {
+
+    if (text == nullptr) return nullptr;
+
+    const unsigned char target =
+            static_cast<unsigned char>(character);
+
+    while (true) {
+        if (static_cast<unsigned char>(*text) == target) {
+            return const_cast<char*>(text);
+        }
+
+        if (*text == '\0') {
+            break;
+        }
+
+        ++text;
+    }
+
+    return nullptr;
+}
+
+static char* ucrt_strstr(
+        const char* text,
+        const char* search) {
+
+    if (text == nullptr || search == nullptr) {
+        return nullptr;
+    }
+
+    if (*search == '\0') {
+        return const_cast<char*>(text);
+    }
+
+    for (const char* current = text;
+         *current != '\0';
+         ++current) {
+
+        const char* a = current;
+        const char* b = search;
+
+        while (*a != '\0' &&
+               *b != '\0' &&
+               *a == *b) {
+            ++a;
+            ++b;
+        }
+
+        if (*b == '\0') {
+            return const_cast<char*>(current);
+        }
+    }
+
+    return nullptr;
+}
+
+static unsigned char asciiLower(unsigned char value) {
+    if (value >= 'A' && value <= 'Z') {
+        return static_cast<unsigned char>(
+                value - 'A' + 'a'
+        );
+    }
+
+    return value;
+}
+
+static int ucrt_stricmp(
+        const char* left,
+        const char* right) {
+
+    if (left == nullptr || right == nullptr) {
+        return left == right ? 0 : (left == nullptr ? -1 : 1);
+    }
+
+    while (*left != '\0' && *right != '\0') {
+        const unsigned char a = asciiLower(
+                static_cast<unsigned char>(*left)
+        );
+
+        const unsigned char b = asciiLower(
+                static_cast<unsigned char>(*right)
+        );
+
+        if (a != b) {
+            return static_cast<int>(a) -
+                   static_cast<int>(b);
+        }
+
+        ++left;
+        ++right;
+    }
+
+    const unsigned char a = asciiLower(
+            static_cast<unsigned char>(*left)
+    );
+
+    const unsigned char b = asciiLower(
+            static_cast<unsigned char>(*right)
+    );
+
+    return static_cast<int>(a) - static_cast<int>(b);
+}
+
+} // namespace pesucrt
+
+// ==================================================
+// TESTE ISOLADO DAS FUNÇÕES DE STRINGS UCRT
+// ==================================================
+
+namespace {
+
+static std::string runUcrtStringFunctionsTest() {
+
+    bool strlenOk = false;
+    bool strcmpOk = false;
+    bool strcpyOk = false;
+    bool strncpyOk = false;
+    bool strcatOk = false;
+    bool strchrOk = false;
+    bool strstrOk = false;
+    bool stricmpOk = false;
+
+    // --------------------------------------------------
+    // strlen
+    // --------------------------------------------------
+
+    strlenOk =
+            pesucrt::ucrt_strlen("PES 2019") == 8 &&
+            pesucrt::ucrt_strlen("") == 0;
+
+    // --------------------------------------------------
+    // strcmp
+    // --------------------------------------------------
+
+    strcmpOk =
+            pesucrt::ucrt_strcmp("PES", "PES") == 0 &&
+            pesucrt::ucrt_strcmp("ABC", "ABD") < 0 &&
+            pesucrt::ucrt_strcmp("ABD", "ABC") > 0;
+
+    // --------------------------------------------------
+    // strcpy
+    // --------------------------------------------------
+
+    {
+        char destination[32] = {};
+
+        char* result = pesucrt::ucrt_strcpy(
+                destination,
+                "PES 2019"
+        );
+
+        strcpyOk =
+                result == destination &&
+                std::strcmp(destination, "PES 2019") == 0;
+    }
+
+    // --------------------------------------------------
+    // strncpy
+    // --------------------------------------------------
+
+    {
+        char destination[8] = {
+                'X', 'X', 'X', 'X',
+                'X', 'X', 'X', 'X'
+        };
+
+        char* result = pesucrt::ucrt_strncpy(
+                destination,
+                "PES",
+                sizeof(destination)
+        );
+
+        strncpyOk =
+                result == destination &&
+                destination[0] == 'P' &&
+                destination[1] == 'E' &&
+                destination[2] == 'S' &&
+                destination[3] == '\0' &&
+                destination[4] == '\0' &&
+                destination[7] == '\0';
+    }
+
+    // --------------------------------------------------
+    // strcat
+    // --------------------------------------------------
+
+    {
+        char destination[32] = "PES ";
+
+        char* result = pesucrt::ucrt_strcat(
+                destination,
+                "2019"
+        );
+
+        strcatOk =
+                result == destination &&
+                std::strcmp(destination, "PES 2019") == 0;
+    }
+
+    // --------------------------------------------------
+    // strchr
+    // --------------------------------------------------
+
+    {
+        const char text[] = "PES 2019";
+
+        char* found = pesucrt::ucrt_strchr(text, '2');
+        char* missing = pesucrt::ucrt_strchr(text, 'X');
+        char* terminator = pesucrt::ucrt_strchr(text, '\0');
+
+        strchrOk =
+                found != nullptr &&
+                *found == '2' &&
+                missing == nullptr &&
+                terminator == text + 8;
+    }
+
+    // --------------------------------------------------
+    // strstr
+    // --------------------------------------------------
+
+    {
+        const char text[] = "PES 2019 Native";
+
+        char* found = pesucrt::ucrt_strstr(
+                text,
+                "2019"
+        );
+
+        char* missing = pesucrt::ucrt_strstr(
+                text,
+                "FIFA"
+        );
+
+        char* emptySearch = pesucrt::ucrt_strstr(
+                text,
+                ""
+        );
+
+        strstrOk =
+                found != nullptr &&
+                std::strncmp(found, "2019", 4) == 0 &&
+                missing == nullptr &&
+                emptySearch == text;
+    }
+
+    // --------------------------------------------------
+    // _stricmp
+    // --------------------------------------------------
+
+    stricmpOk =
+            pesucrt::ucrt_stricmp("PES 2019", "pes 2019") == 0 &&
+            pesucrt::ucrt_stricmp("ABC", "ABD") < 0 &&
+            pesucrt::ucrt_stricmp("ABD", "ABC") > 0;
+
+    // --------------------------------------------------
+    // RESULTADO
+    // --------------------------------------------------
+
+    const bool approved =
+            strlenOk &&
+            strcmpOk &&
+            strcpyOk &&
+            strncpyOk &&
+            strcatOk &&
+            strchrOk &&
+            strstrOk &&
+            stricmpOk;
+
+    auto status = [](bool ok) -> const char* {
+        return ok ? "OK" : "FALHOU";
+    };
+
+    std::ostringstream report;
+
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES DE STRINGS UCRT\n"
+        << "========================================\n"
+        << "strlen: "
+        << status(strlenOk) << "\n"
+        << "strcmp: "
+        << status(strcmpOk) << "\n"
+        << "strcpy: "
+        << status(strcpyOk) << "\n"
+        << "strncpy: "
+        << status(strncpyOk) << "\n"
+        << "strcat: "
+        << status(strcatOk) << "\n"
+        << "strchr: "
+        << status(strchrOk) << "\n"
+        << "strstr: "
+        << status(strstrOk) << "\n"
+        << "_stricmp (ASCII): "
+        << status(stricmpOk) << "\n\n"
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO")
+        << "\n"
+        << "Escopo: implementacoes locais de strings ASCII\n"
+        << "IAT do executavel: NAO ALTERADA\n"
+        << "UCRT do Windows: NAO SUBSTITUIDA\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: RELATÓRIO DAS FUNÇÕES DE STRINGS UCRT
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtStringFunctionsReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        const std::string report =
+                runUcrtStringFunctionsTest();
+
+        return env->NewStringUTF(report.c_str());
+
+    } catch (const std::exception&) {
+
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes de strings UCRT."
+        );
+
+    } catch (...) {
+
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste de strings UCRT."
         );
     }
 }
