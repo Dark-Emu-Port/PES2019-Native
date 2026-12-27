@@ -1,3 +1,4 @@
+
 package com.pesnative
 
 import java.util.Locale
@@ -9,6 +10,10 @@ object UcrtBaseRegistry {
 
     private fun normalize(name: String): String =
         name.trim().lowercase(Locale.ROOT)
+
+    // ==================================================
+    // FUNÇÕES DE MEMÓRIA
+    // ==================================================
 
     private val memoryFunctions = setOf(
         "malloc", "calloc", "realloc", "free",
@@ -28,12 +33,31 @@ object UcrtBaseRegistry {
         "_aligned_malloc", "_aligned_free"
     )
 
+    // ==================================================
+    // FUNÇÕES DE STRINGS
+    // ==================================================
+
     private val stringPrefixes = listOf(
         "str", "_str", "wcs", "_wcs",
         "wcsc", "mbs", "_mbs",
         "tolower", "toupper", "is", "_is",
         "tow", "wct", "mbtow", "wctom"
     )
+
+    private val testedStringFunctions = listOf(
+        "strlen",
+        "strcmp",
+        "strcpy",
+        "strncpy",
+        "strcat",
+        "strchr",
+        "strstr",
+        "_stricmp"
+    )
+
+    // ==================================================
+    // ENTRADA E SAÍDA
+    // ==================================================
 
     private val stdioPrefixes = listOf(
         "printf", "fprintf", "sprintf",
@@ -48,6 +72,10 @@ object UcrtBaseRegistry {
         "swscanf", "_stdio", "__stdio"
     )
 
+    // ==================================================
+    // ARQUIVOS
+    // ==================================================
+
     private val filePrefixes = listOf(
         "fopen", "freopen", "fclose",
         "fread", "fwrite", "fseek", "ftell",
@@ -61,6 +89,10 @@ object UcrtBaseRegistry {
         "_isatty", "_stat", "_wstat",
         "_access", "_waccess"
     )
+
+    // ==================================================
+    // MATEMÁTICA
+    // ==================================================
 
     private val mathFunctions = setOf(
         "sin", "cos", "tan", "asin", "acos",
@@ -77,6 +109,10 @@ object UcrtBaseRegistry {
         "sinhf", "coshf", "tanhf"
     )
 
+    // ==================================================
+    // TEMPO
+    // ==================================================
+
     private val timeFunctions = setOf(
         "time", "_time64", "_time32",
         "clock", "difftime", "_difftime64",
@@ -88,6 +124,10 @@ object UcrtBaseRegistry {
         "strftime", "wcsftime", "_ftime64",
         "_ftime64_s", "_tzset"
     )
+
+    // ==================================================
+    // INICIALIZAÇÃO E RUNTIME
+    // ==================================================
 
     private val runtimePrefixes = listOf(
         "_initterm", "_initialize", "_configure",
@@ -103,36 +143,53 @@ object UcrtBaseRegistry {
         "abort", "exit", "_exit"
     )
 
+    // ==================================================
+    // CLASSIFICAÇÃO
+    // ==================================================
+
     private fun categoryFor(name: String): String {
         val n = normalize(name)
 
         return when {
             n in memoryFunctions -> "Memória"
+
             n in timeFunctions -> "Tempo"
+
             n in mathFunctions -> "Matemática"
+
             stdioPrefixes.any { n.startsWith(it) } ->
                 "Entrada e saída formatada"
+
             filePrefixes.any { n.startsWith(it) } ->
                 "Arquivos"
+
             runtimePrefixes.any { n.startsWith(it) } ->
                 "Inicialização e runtime"
+
             stringPrefixes.any { n.startsWith(it) } ->
                 "Strings e caracteres"
+
             n.startsWith("_lock") ||
                 n.startsWith("_unlock") ||
                 n.startsWith("_mtx") ||
                 n.startsWith("_beginthread") ||
                 n.startsWith("_endthread") ->
                 "Threads e sincronização"
+
             n.startsWith("_getenv") ||
                 n.startsWith("getenv") ||
                 n.startsWith("_putenv") ||
                 n.startsWith("_wdupenv") ||
                 n.startsWith("_dupenv") ->
                 "Ambiente"
+
             else -> "Outras"
         }
     }
+
+    // ==================================================
+    // PRIORIDADES
+    // ==================================================
 
     private fun priorityFor(
         name: String,
@@ -143,19 +200,27 @@ object UcrtBaseRegistry {
         return when {
             n in criticalMemoryFunctions ->
                 UcrtFunctionPriority.CRITICAL
+
             category == "Memória" ||
                 category == "Inicialização e runtime" ||
                 category == "Threads e sincronização" ||
                 category == "Arquivos" ->
                 UcrtFunctionPriority.HIGH
+
             category == "Matemática" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
                 UcrtFunctionPriority.NORMAL
-            else -> UcrtFunctionPriority.LOW
+
+            else ->
+                UcrtFunctionPriority.LOW
         }
     }
+
+    // ==================================================
+    // IDENTIFICAÇÃO
+    // ==================================================
 
     /**
      * Cria um registro somente se ainda não existir.
@@ -163,10 +228,14 @@ object UcrtBaseRegistry {
      */
     @Synchronized
     fun identify(name: String): UcrtBaseFunction? {
+
         val key = normalize(name)
+
         if (key.isEmpty()) return null
 
-        functions[key]?.let { return it }
+        functions[key]?.let {
+            return it
+        }
 
         val category = categoryFor(name)
 
@@ -179,11 +248,17 @@ object UcrtBaseRegistry {
         )
 
         functions[key] = function
+
         return function
     }
 
+    // ==================================================
+    // REGISTRO
+    // ==================================================
+
     @Synchronized
     fun register(function: UcrtBaseFunction): Boolean {
+
         val key = normalize(function.name)
 
         if (key.isEmpty()) return false
@@ -191,6 +266,7 @@ object UcrtBaseRegistry {
         val existing = functions[key]
 
         if (existing != null) {
+
             functions[key] = existing.copy(
                 category = function.category,
                 priority = function.priority,
@@ -206,6 +282,7 @@ object UcrtBaseRegistry {
         }
 
         functions[key] = function
+
         return true
     }
 
@@ -213,18 +290,29 @@ object UcrtBaseRegistry {
     fun registerAll(
         items: Collection<UcrtBaseFunction>
     ): Int {
+
         var added = 0
 
         for (item in items) {
-            if (register(item)) added++
+            if (register(item)) {
+                added++
+            }
         }
 
         return added
     }
 
+    // ==================================================
+    // BUSCA
+    // ==================================================
+
     @Synchronized
     fun find(name: String): UcrtBaseFunction? =
         functions[normalize(name)]
+
+    // ==================================================
+    // LISTAGEM
+    // ==================================================
 
     @Synchronized
     fun all(): List<UcrtBaseFunction> =
@@ -246,6 +334,10 @@ object UcrtBaseRegistry {
             it.priority == priority
         }
 
+    // ==================================================
+    // STATUS
+    // ==================================================
+
     @Synchronized
     fun pending(): List<UcrtBaseFunction> =
         functions.values.filter {
@@ -263,43 +355,100 @@ object UcrtBaseRegistry {
         name: String,
         status: UcrtFunctionStatus
     ): Boolean {
+
         val key = normalize(name)
+
         val current = functions[key] ?: return false
 
-        functions[key] = current.copy(status = status)
+        functions[key] = current.copy(
+            status = status
+        )
+
         return true
     }
+
+    // ==================================================
+    // REGISTRO DAS FUNÇÕES DE STRINGS IMPLEMENTADAS
+    //
+    // Chamado após aprovação do teste nativo.
+    //
+    // Não altera funções que não fazem parte
+    // da lista validada.
+    // ==================================================
+
+    @Synchronized
+    fun markStringFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedStringFunctions) {
+
+            val function = identify(name) ?: continue
+
+            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // REMOÇÃO
+    // ==================================================
 
     @Synchronized
     fun remove(name: String): Boolean =
         functions.remove(normalize(name)) != null
+
+    // ==================================================
+    // LIMPEZA
+    // ==================================================
 
     @Synchronized
     fun clear() {
         functions.clear()
     }
 
+    // ==================================================
+    // ESTATÍSTICAS
+    // ==================================================
+
     @Synchronized
     fun statistics(): Map<String, Int> {
+
         val values = functions.values
 
         return mapOf(
             "total" to values.size,
+
             "identified" to values.count {
                 it.status == UcrtFunctionStatus.IDENTIFIED
             },
+
             "planned" to values.count {
                 it.status == UcrtFunctionStatus.PLANNED
             },
+
             "implemented" to values.count {
                 it.status == UcrtFunctionStatus.IMPLEMENTED
             },
+
             "unsupported" to values.count {
                 it.status == UcrtFunctionStatus.UNSUPPORTED
             },
+
             "critical" to values.count {
                 it.priority == UcrtFunctionPriority.CRITICAL
             },
+
             "high" to values.count {
                 it.priority == UcrtFunctionPriority.HIGH
             }
