@@ -1,3 +1,4 @@
+
 package com.pesnative
 
 object NativeRuntime {
@@ -65,10 +66,12 @@ object NativeRuntime {
     private external fun nativeRuntimeStabilityReport(): String
 
     // ==================================================
-    // JNI: TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
+    // JNI: TESTES DAS FUNÇÕES UCRT
     // ==================================================
 
     private external fun nativeUcrtMemoryFunctionsReport(): String
+
+    private external fun nativeUcrtStringFunctionsReport(): String
 
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
@@ -364,7 +367,6 @@ object NativeRuntime {
     // ==================================================
     // TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
     //
-    // Testa as rotinas nativas de memória:
     // malloc, calloc, realloc e free.
     //
     // Não modifica a IAT nem executa o jogo.
@@ -384,6 +386,44 @@ object NativeRuntime {
             "Função JNI do teste UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções de memória UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES DE STRINGS UCRT
+    //
+    // strlen, strcmp, strcpy, strncpy,
+    // strcat, strchr, strstr e _stricmp.
+    //
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
+    // ==================================================
+
+    fun testUcrtStringFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtStringFunctionsReport()
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markStringFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste de strings UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções de strings UCRT: ${e.message}"
         }
     }
 
