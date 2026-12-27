@@ -257,6 +257,10 @@ class MainActivity : Activity() {
             checkGame()
         }
 
+        button("Analisar compatibilidade ARM64") {
+            analyzeArm64Compatibility()
+        }
+
         button("Diagnóstico completo") {
             runCompleteDiagnostic()
         }
@@ -6363,6 +6367,88 @@ class MainActivity : Activity() {
     // ==========================================
     // VERIFICAÇÃO DO JOGO
     // ==========================================
+
+    // Diagnóstico combinado: não executa o código x86-64 do jogo.
+    private fun analyzeArm64Compatibility() {
+        if (analyzing) return
+        val uri = folderUri()
+        if (uri == null || !hasFolderAccess()) {
+            showFolderSetup()
+            return
+        }
+        startLoading(
+            "Compatibilidade ARM64",
+            "Verificando runtime, executável e bibliotecas do jogo."
+        )
+        val appContext = applicationContext
+        Thread {
+            val report = buildString {
+                appendLine("PES 2019 NATIVE")
+                appendLine("COMPATIBILIDADE ARM64")
+                appendLine("============================")
+                appendLine()
+                try {
+                    val runtime = NativeRuntime.initialize()
+                    appendLine("RUNTIME ANDROID")
+                    appendLine("Estado: ${runtime.state}")
+                    appendLine(runtime.message)
+                    if (runtime.state == NativeRuntime.RuntimeState.LOADED) {
+                        appendLine("Arquitetura: ${runtime.architecture}")
+                        try {
+                            appendLine("Memória básica: ${if (NativeRuntime.testMemory()) "OK" else "FALHOU"}")
+                            appendLine("Compatibilidade de memória:")
+                            appendLine(NativeRuntime.testWindowsMemoryCompatibility())
+                            appendLine("Tradutor (diagnóstico):")
+                            appendLine(NativeRuntime.testTranslator())
+                        } catch (e: Exception) {
+                            appendLine("Falha nos testes: ${e.message}")
+                        } catch (e: LinkageError) {
+                            appendLine("Falha JNI: ${e.message}")
+                        }
+                    }
+                } catch (e: Exception) {
+                    appendLine("Erro no runtime: ${e.message}")
+                } catch (e: LinkageError) {
+                    appendLine("Erro JNI: ${e.message}")
+                }
+                appendLine()
+                try {
+                    val analysis = PeAnalyzer.analyzeGame(
+                        context = appContext,
+                        treeUri = uri,
+                        fileName = "PES2019.exe"
+                    )
+                    appendLine("EXECUTÁVEL PE")
+                    appendLine(analysis.report)
+                    if (analysis.success) {
+                        appendLine()
+                        appendLine("BIBLIOTECAS DLL")
+                        val libraries = GameLibraryInspector.inspect(
+                            context = appContext,
+                            treeUri = uri,
+                            importedNames = analysis.imports.map { it.name },
+                            fileName = "PES2019.exe",
+                            imports = analysis.imports
+                        )
+                        appendLine(libraries.report)
+                    } else {
+                        appendLine("Análise de DLLs ignorada: falha na análise PE.")
+                    }
+                } catch (e: Exception) {
+                    appendLine("Erro na análise dos arquivos: ${e.message}")
+                } catch (e: LinkageError) {
+                    appendLine("Erro JNI: ${e.message}")
+                }
+                appendLine()
+                appendLine("LIMITAÇÃO")
+                appendLine("Este relatório não executa o jogo nem garante compatibilidade.")
+                appendLine("A execução exige tradução x86-64 para ARM64 e implementação das APIs Windows e gráficas necessárias.")
+            }
+            runOnUiThread {
+                if (finishLoading()) showReport("Compatibilidade ARM64", report, false)
+            }
+        }.start()
+    }
 
     private fun checkGame() {
         if (analyzing) return
