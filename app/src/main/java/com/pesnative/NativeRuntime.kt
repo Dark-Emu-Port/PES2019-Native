@@ -65,6 +65,12 @@ object NativeRuntime {
     private external fun nativeRuntimeStabilityReport(): String
 
     // ==================================================
+    // JNI: TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
+    // ==================================================
+
+    private external fun nativeUcrtMemoryFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -335,11 +341,7 @@ object NativeRuntime {
     }
 
     // ==================================================
-    // TESTE DE MEMÓRIA UCRTBASE
-    //
-    // O relatório é produzido pelo código nativo.
-    // Os testes de malloc/calloc/realloc/free devem
-    // ser integrados ao nativeMemoryRuntimeReport().
+    // TESTE DO GERENCIADOR DE MEMÓRIA
     // ==================================================
 
     fun testMemoryRuntime(): String {
@@ -356,6 +358,32 @@ object NativeRuntime {
             "Função JNI indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste de memória: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
+    //
+    // Testa as rotinas nativas de memória:
+    // malloc, calloc, realloc e free.
+    //
+    // Não modifica a IAT nem executa o jogo.
+    // ==================================================
+
+    fun testUcrtMemoryFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+            nativeUcrtMemoryFunctionsReport()
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções de memória UCRT: ${e.message}"
         }
     }
 
