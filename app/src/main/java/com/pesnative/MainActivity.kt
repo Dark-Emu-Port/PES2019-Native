@@ -289,6 +289,10 @@ class MainActivity : Activity() {
             testUcrtStringFunctions()
         }
 
+        button("Testar funções de Entrada e Saída UCRT") {
+            testUcrtStdioFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -5941,26 +5945,88 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT
+    // ==========================================
+
+    private fun testUcrtStdioFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções de Entrada e Saída UCRT",
+            "Validando printf, sprintf, snprintf, puts, putchar " +
+                "e operações básicas de arquivos no cache privado do aplicativo."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtStdioFunctions(
+                    cacheDir.absolutePath
+                )
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções de Entrada e Saída UCRT aprovadas"
+                    } else {
+                        "Resultado do teste de Entrada e Saída UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
     private fun showUcrtRegistryStatistics() {
         if (analyzing) return
 
-        // A aprovação do teste nativo de 21 funções já foi confirmada.
-        // Esta chamada atualiza os respectivos registros Kotlin;
-        // ela não executa novamente os testes nativos.
+        // O teste nativo de strings ASCII já foi aprovado anteriormente.
+        // Atualiza o registro Kotlin sem executar novamente o teste nativo.
         UcrtBaseRegistry.markStringFunctionsImplemented()
 
-        val testedFunctions =
+        val testedStringFunctions =
             UcrtBaseRegistry.testedStringFunctions()
+        val testedStdioFunctions =
+            UcrtBaseRegistry.testedStdioFunctions()
 
-        val implementedCount = testedFunctions.count { name ->
+        val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
                 UcrtFunctionStatus.IMPLEMENTED
         }
 
-        val pendingCount = testedFunctions.size - implementedCount
+        val implementedStdioCount = testedStdioFunctions.count { name ->
+            UcrtBaseRegistry.find(name)?.status ==
+                UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val pendingStringCount =
+            testedStringFunctions.size - implementedStringCount
+        val pendingStdioCount =
+            testedStdioFunctions.size - implementedStdioCount
+
         val statistics = UcrtBaseRegistry.statistics()
 
         val report = buildString {
@@ -5968,19 +6034,35 @@ class MainActivity : Activity() {
             appendLine("ESTATISTICAS DO REGISTRO UCRT")
             appendLine("========================================")
             appendLine()
+
             appendLine("FUNCOES DE STRINGS")
             appendLine("----------------------------------------")
-            appendLine("Funcoes testadas: ${testedFunctions.size}")
-            appendLine("IMPLEMENTED: $implementedCount")
-            appendLine("PENDENTES: $pendingCount")
+            appendLine("Funcoes testadas: ${testedStringFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedStringCount")
+            appendLine("PENDENTES: $pendingStringCount")
             appendLine()
-            appendLine("STATUS INDIVIDUAL")
+            appendLine("STATUS INDIVIDUAL - STRINGS")
             appendLine("----------------------------------------")
 
-            testedFunctions.forEach { name ->
+            testedStringFunctions.forEach { name ->
                 val status = UcrtBaseRegistry.find(name)
-                    ?.status
-                    ?.name ?: "NAO REGISTRADA"
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
+            appendLine("FUNCOES DE ENTRADA E SAIDA")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedStdioFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedStdioCount")
+            appendLine("PENDENTES: $pendingStdioCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - ENTRADA E SAIDA")
+            appendLine("----------------------------------------")
+
+            testedStdioFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
                 appendLine("$name: $status")
             }
 
@@ -5995,15 +6077,19 @@ class MainActivity : Activity() {
             appendLine()
             appendLine("========================================")
             appendLine(
-                "RESULTADO: " +
-                    if (implementedCount == testedFunctions.size &&
-                        pendingCount == 0
-                    ) "APROVADO" else "PENDENTE"
+                "RESULTADO STRINGS: " +
+                    if (pendingStringCount == 0) "APROVADO" else "PENDENTE"
+            )
+            appendLine(
+                "RESULTADO ENTRADA E SAIDA: " +
+                    if (pendingStdioCount == 0) "APROVADO" else "PENDENTE"
             )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
+            appendLine("As funcoes de entrada e saida so sao marcadas apos")
+            appendLine("a aprovacao do respectivo teste nativo.")
         }
 
         showReport(
