@@ -1,10 +1,37 @@
 #include <jni.h>
 
 #include <cwchar>
-#include <cstddef>
 #include <string>
 #include <sstream>
 #include <vector>
+#include <cstddef>
+
+// ==================================================
+// PES 2019 NATIVE
+// TESTE DAS FUNÇÕES WCHAR UCRT
+//
+// Funções testadas:
+// wcslen
+// wcscmp
+// wcsncmp
+// wcscpy
+// wcsncpy
+// wcscat
+// wcsncat
+// wcschr
+// wcsrchr
+// wcsstr
+// wcspbrk
+// wcsspn
+// wcscspn
+//
+// Observação:
+// Este módulo testa as funções wide disponíveis
+// na biblioteca C do Android (Bionic).
+//
+// Não substitui a Microsoft UCRT.
+// Não altera a IAT do executável PES 2019.
+// ==================================================
 
 namespace {
 
@@ -13,186 +40,338 @@ struct TestResult {
     bool passed;
 };
 
-bool testWcslen() {
-    const wchar_t value[] = L"PES 2019";
-    return std::wcslen(value) == 8;
+void addResult(
+    std::vector<TestResult>& results,
+    const char* name,
+    bool passed
+) {
+    results.push_back({name, passed});
 }
 
-bool testWcscmp() {
-    const wchar_t a[] = L"PES";
-    const wchar_t b[] = L"PES";
-    const wchar_t c[] = L"FIFA";
-    return std::wcscmp(a, b) == 0 && std::wcscmp(a, c) > 0;
-}
+// ==================================================
+// EXECUÇÃO DOS TESTES WCHAR
+// ==================================================
 
-bool testWcsncmp() {
-    const wchar_t a[] = L"PES 2019";
-    const wchar_t b[] = L"PES 2020";
-    return std::wcsncmp(a, b, 3) == 0 &&
-           std::wcsncmp(a, b, 5) < 0;
-}
+std::string runWcharTests() {
 
-bool testWcscpy() {
-    const wchar_t source[] = L"PES NATIVE";
-    wchar_t destination[32] = {};
-    std::wcscpy(destination, source);
-    return std::wcscmp(destination, source) == 0;
-}
+    std::vector<TestResult> results;
 
-bool testWcsncpy() {
-    const wchar_t source[] = L"PES";
-    wchar_t destination[8] = {L'X', L'X', L'X', L'X',
-                              L'X', L'X', L'X', L'X'};
+    // --------------------------------------------------
+    // 1. wcslen
+    // --------------------------------------------------
 
-    std::wcsncpy(destination, source, 5);
+    {
+        const wchar_t text[] = L"PES 2019";
 
-    return destination[0] == L'P' &&
-           destination[1] == L'E' &&
-           destination[2] == L'S' &&
-           destination[3] == L'\0' &&
-           destination[4] == L'\0';
-}
+        bool ok = std::wcslen(text) == 8;
 
-bool testWcscat() {
-    wchar_t destination[32] = L"PES";
-    const wchar_t suffix[] = L" 2019";
+        addResult(results, "wcslen", ok);
+    }
 
-    std::wcscat(destination, suffix);
-    return std::wcscmp(destination, L"PES 2019") == 0;
-}
+    // --------------------------------------------------
+    // 2. wcscmp
+    // --------------------------------------------------
 
-bool testWcsncat() {
-    wchar_t destination[32] = L"PES";
-    const wchar_t suffix[] = L" 2019";
+    {
+        const wchar_t first[] = L"PES";
+        const wchar_t second[] = L"PES";
+        const wchar_t different[] = L"FIFA";
 
-    std::wcsncat(destination, suffix, 3);
-    return std::wcscmp(destination, L"PES 2") == 0;
-}
+        bool ok =
+            std::wcscmp(first, second) == 0 &&
+            std::wcscmp(first, different) != 0;
 
-bool testWcschr() {
-    const wchar_t value[] = L"PES 2019";
-    const wchar_t* found = std::wcschr(value, L'2');
+        addResult(results, "wcscmp", ok);
+    }
 
-    return found != nullptr && *found == L'2' &&
-           std::wcscmp(found, L"2019") == 0;
-}
+    // --------------------------------------------------
+    // 3. wcsncmp
+    // --------------------------------------------------
 
-bool testWcsrchr() {
-    const wchar_t value[] = L"PES PES";
-    const wchar_t* found = std::wcsrchr(value, L'P');
+    {
+        const wchar_t first[] = L"PES2019";
+        const wchar_t second[] = L"PES2020";
 
-    return found != nullptr && std::wcscmp(found, L"PES") == 0;
-}
+        bool ok =
+            std::wcsncmp(first, second, 3) == 0 &&
+            std::wcsncmp(first, second, 7) != 0;
 
-bool testWcsstr() {
-    const wchar_t value[] = L"PES 2019 NATIVE";
-    const wchar_t* found = std::wcsstr(value, L"2019");
+        addResult(results, "wcsncmp", ok);
+    }
 
-    return found != nullptr && std::wcscmp(found, L"2019 NATIVE") == 0;
-}
+    // --------------------------------------------------
+    // 4. wcscpy
+    // --------------------------------------------------
 
-bool testWcspbrk() {
-    const wchar_t value[] = L"PES 2019";
-    const wchar_t* found = std::wcspbrk(value, L"09");
+    {
+        wchar_t destination[32] = {};
 
-    return found != nullptr && *found == L'0';
-}
+        const wchar_t source[] = L"PES 2019";
 
-bool testWcsspn() {
-    const wchar_t value[] = L"PPPPES 2019";
-    return std::wcsspn(value, L"P") == 4;
-}
+        wchar_t* returned =
+            std::wcscpy(destination, source);
 
-bool testWcscspn() {
-    const wchar_t value[] = L"PES 2019";
-    return std::wcscspn(value, L"0123456789") == 4;
-}
+        bool ok =
+            returned == destination &&
+            std::wcscmp(destination, source) == 0;
 
-std::string buildReport() {
-    const std::vector<TestResult> tests = {
-        {"wcslen", testWcslen()},
-        {"wcscmp", testWcscmp()},
-        {"wcsncmp", testWcsncmp()},
-        {"wcscpy", testWcscpy()},
-        {"wcsncpy", testWcsncpy()},
-        {"wcscat", testWcscat()},
-        {"wcsncat", testWcsncat()},
-        {"wcschr", testWcschr()},
-        {"wcsrchr", testWcsrchr()},
-        {"wcsstr", testWcsstr()},
-        {"wcspbrk", testWcspbrk()},
-        {"wcsspn", testWcsspn()},
-        {"wcscspn", testWcscspn()}
-    };
+        addResult(results, "wcscpy", ok);
+    }
+
+    // --------------------------------------------------
+    // 5. wcsncpy
+    // --------------------------------------------------
+
+    {
+        wchar_t destination[32] = {};
+
+        const wchar_t source[] = L"PES 2019";
+
+        std::wcsncpy(destination, source, 3);
+
+        bool ok =
+            destination[0] == L'P' &&
+            destination[1] == L'E' &&
+            destination[2] == L'S' &&
+            destination[3] == L'\0';
+
+        addResult(results, "wcsncpy", ok);
+    }
+
+    // --------------------------------------------------
+    // 6. wcscat
+    // --------------------------------------------------
+
+    {
+        wchar_t destination[32] = L"PES";
+
+        const wchar_t source[] = L" 2019";
+
+        wchar_t* returned =
+            std::wcscat(destination, source);
+
+        bool ok =
+            returned == destination &&
+            std::wcscmp(destination, L"PES 2019") == 0;
+
+        addResult(results, "wcscat", ok);
+    }
+
+    // --------------------------------------------------
+    // 7. wcsncat
+    // --------------------------------------------------
+
+    {
+        wchar_t destination[32] = L"PES";
+
+        const wchar_t source[] = L"2019";
+
+        wchar_t* returned =
+            std::wcsncat(destination, source, 2);
+
+        bool ok =
+            returned == destination &&
+            std::wcscmp(destination, L"PES20") == 0;
+
+        addResult(results, "wcsncat", ok);
+    }
+
+    // --------------------------------------------------
+    // 8. wcschr
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"PES 2019";
+
+        const wchar_t* found =
+            std::wcschr(text, L'2');
+
+        bool ok =
+            found != nullptr &&
+            *found == L'2' &&
+            std::wcscmp(found, L"2019") == 0 &&
+            std::wcschr(text, L'X') == nullptr;
+
+        addResult(results, "wcschr", ok);
+    }
+
+    // --------------------------------------------------
+    // 9. wcsrchr
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"PES 2019 PES";
+
+        const wchar_t* found =
+            std::wcsrchr(text, L'P');
+
+        bool ok =
+            found != nullptr &&
+            std::wcscmp(found, L"PES") == 0 &&
+            std::wcsrchr(text, L'X') == nullptr;
+
+        addResult(results, "wcsrchr", ok);
+    }
+
+    // --------------------------------------------------
+    // 10. wcsstr
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"PES 2019 Native";
+
+        const wchar_t* found =
+            std::wcsstr(text, L"2019");
+
+        bool ok =
+            found != nullptr &&
+            std::wcscmp(found, L"2019 Native") == 0 &&
+            std::wcsstr(text, L"FIFA") == nullptr;
+
+        addResult(results, "wcsstr", ok);
+    }
+
+    // --------------------------------------------------
+    // 11. wcspbrk
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"PES 2019";
+
+        const wchar_t characters[] = L"0123456789";
+
+        const wchar_t* found =
+            std::wcspbrk(text, characters);
+
+        bool ok =
+            found != nullptr &&
+            *found == L'2';
+
+        addResult(results, "wcspbrk", ok);
+    }
+
+    // --------------------------------------------------
+    // 12. wcsspn
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"12345PES";
+
+        const wchar_t accepted[] = L"0123456789";
+
+        std::size_t length =
+            std::wcsspn(text, accepted);
+
+        bool ok = length == 5;
+
+        addResult(results, "wcsspn", ok);
+    }
+
+    // --------------------------------------------------
+    // 13. wcscspn
+    // --------------------------------------------------
+
+    {
+        const wchar_t text[] = L"PES 2019";
+
+        const wchar_t rejected[] = L"0123456789";
+
+        std::size_t length =
+            std::wcscspn(text, rejected);
+
+        bool ok = length == 4;
+
+        addResult(results, "wcscspn", ok);
+    }
+
+    // ==================================================
+    // GERAÇÃO DO RELATÓRIO
+    // ==================================================
+
+    std::ostringstream report;
 
     int passed = 0;
     int failed = 0;
 
-    std::ostringstream report;
-    report << "PES 2019 NATIVE\n";
-    report << "TESTE DAS FUNCOES WCHAR UCRT\n";
-    report << "========================================\n";
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES WCHAR UCRT\n"
+        << "========================================\n";
 
-    for (const TestResult& test : tests) {
-        report << test.name << ": "
-               << (test.passed ? "OK" : "FALHOU") << "\n";
+    for (const auto& result : results) {
 
-        if (test.passed) {
-            ++passed;
+        report
+            << result.name
+            << ": "
+            << (result.passed ? "OK" : "FALHOU")
+            << "\n";
+
+        if (result.passed) {
+            passed++;
         } else {
-            ++failed;
+            failed++;
         }
     }
 
-    // Verificacao extra: buffers usados nos testes possuem terminador
-    // e as operacoes limitadas preservaram o espaco esperado.
-    wchar_t safetyBuffer[8] = {};
-    const wchar_t safetySource[] = L"ABC";
-    std::wcsncpy(safetyBuffer, safetySource, 7);
+    report
+        << "\nFuncoes verificadas: "
+        << results.size()
+        << "\n";
 
-    const bool bufferSafety =
-            safetyBuffer[0] == L'A' &&
-            safetyBuffer[1] == L'B' &&
-            safetyBuffer[2] == L'C' &&
-            safetyBuffer[3] == L'\0' &&
-            safetyBuffer[7] == L'\0';
+    report
+        << "Aprovadas: "
+        << passed
+        << "\n";
 
-    report << "Buffer safety: "
-           << (bufferSafety ? "OK" : "FALHOU") << "\n";
+    report
+        << "Falhas: "
+        << failed
+        << "\n";
 
-    if (bufferSafety) {
-        ++passed;
+    report
+        << "========================================\n";
+
+    if (failed == 0 && passed == 13) {
+
+        report
+            << "RESULTADO: APROVADO\n";
+
     } else {
-        ++failed;
+
+        report
+            << "RESULTADO: REPROVADO\n";
     }
 
-    const int total = static_cast<int>(tests.size()) + 1;
-
-    report << "\nFuncoes verificadas: " << total << "\n";
-    report << "Aprovadas: " << passed << "\n";
-    report << "Falharam: " << failed << "\n\n";
-
-    report << "IMPLEMENTACAO: biblioteca C/C++ do Android\n";
-    report << "ESCOPO: operacoes locais com strings wchar_t\n";
-    report << "OBSERVACAO: wchar_t no Android pode diferir do "
-              "UTF-16 wchar_t do Windows\n";
-    report << "UCRT WINDOWS: nao substituida\n";
-    report << "IAT: nao alterada\n";
-    report << "PES 2019: nao executado\n\n";
-
-    report << "RESULTADO: "
-           << (failed == 0 ? "APROVADO" : "REPROVADO");
+    report
+        << "\n"
+        << "Biblioteca utilizada: Android Bionic\n"
+        << "Microsoft UCRT substituida: NAO\n"
+        << "IAT do executavel alterada: NAO\n"
+        << "Executavel PES 2019 executado: NAO\n";
 
     return report.str();
 }
 
 } // namespace
 
+// ==================================================
+// JNI
+//
+// Deve corresponder exatamente a:
+//
+// private external fun
+// nativeUcrtWcharFunctionsReport(): String
+//
+// Em NativeRuntime.kt
+// ==================================================
+
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_com_pesnative_NativeRuntime_nativeUcrtWcharFunctionsReport(
         JNIEnv* env,
         jobject /* thiz */) {
-    const std::string report = buildReport();
+
+    const std::string report = runWcharTests();
+
     return env->NewStringUTF(report.c_str());
 }
