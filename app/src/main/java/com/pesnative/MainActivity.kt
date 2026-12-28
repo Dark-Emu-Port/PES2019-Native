@@ -6229,8 +6229,8 @@ class MainActivity : Activity() {
         startLoading(
             "Teste das funções WCHAR UCRT",
             "Validando wcslen, wcscmp, wcsncmp, wcscpy, wcsncpy, " +
-                "wcscat, wcsncat, wcschr, wcsrchr, wcsstr, wcspbrk, " +
-                "wcsspn e wcscspn, incluindo verificações de segurança dos buffers."
+                "wcscat, wcsncat, wcschr, wcsrchr, wcsstr, " +
+                "wcspbrk, wcsspn e wcscspn."
         )
 
         Thread {
@@ -6450,7 +6450,7 @@ class MainActivity : Activity() {
             }
 
             appendLine()
-            appendLine("FUNCOES WCHAR (MANIPULACAO DE STRINGS WIDE)")
+            appendLine("FUNCOES WCHAR (STRINGS WIDE)")
             appendLine("----------------------------------------")
             appendLine("Funcoes testadas: ${testedWcharFunctions.size}")
             appendLine("IMPLEMENTED: $implementedWcharCount")
