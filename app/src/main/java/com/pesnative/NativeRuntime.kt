@@ -84,7 +84,7 @@ object NativeRuntime {
 
     private external fun nativeUcrtWctypeFunctionsReport(): String
 
-    // NOVO: WCHAR UCRT
+    // WCHAR UCRT
     private external fun nativeUcrtWcharFunctionsReport(): String
 
     // ==================================================
@@ -605,11 +605,7 @@ object NativeRuntime {
     }
 
     // ==================================================
-    // NOVO: TESTE DAS FUNÇÕES WCHAR UCRT
-    //
-    // 13 funções de manipulação de strings wide.
-    // O registro só é atualizado se o relatório
-    // nativo indicar aprovação sem reprovação.
+    // TESTE DAS FUNÇÕES WCHAR UCRT
     // ==================================================
 
     fun testUcrtWcharFunctions(): String {
