@@ -21,6 +21,7 @@
 #include <fstream>
 #include <cstdio>
 #include <cmath>
+#include <ctime>
 #include <limits>
 #include <cstdarg>
 #include <unistd.h>
@@ -2978,6 +2979,233 @@ Java_com_pesnative_NativeRuntime_nativeUcrtStdioFunctionsReport(
                 "ERRO: falha inesperada no teste stdio UCRT.");
     }
 }
+
+
+
+// ==================================================
+// IMPLEMENTACOES LOCAIS DE DATA E HORA UCRT
+// ==================================================
+
+// Wrappers locais sobre a biblioteca C do Android (Bionic).
+// Nao substituem a UCRT do Windows nem alteram a IAT do executavel.
+
+namespace pesucrt {
+
+static std::time_t ucrt_time(std::time_t* destination) {
+    return std::time(destination);
+}
+
+static std::clock_t ucrt_clock() {
+    return std::clock();
+}
+
+static double ucrt_difftime(std::time_t end, std::time_t begin) {
+    return std::difftime(end, begin);
+}
+
+static std::time_t ucrt_mktime(std::tm* value) {
+    if (value == nullptr) return static_cast<std::time_t>(-1);
+    return std::mktime(value);
+}
+
+static std::tm* ucrt_localtime(
+        const std::time_t* value,
+        std::tm* destination) {
+    if (value == nullptr || destination == nullptr) return nullptr;
+    return ::localtime_r(value, destination);
+}
+
+static std::tm* ucrt_gmtime(
+        const std::time_t* value,
+        std::tm* destination) {
+    if (value == nullptr || destination == nullptr) return nullptr;
+    return ::gmtime_r(value, destination);
+}
+
+static char* ucrt_asctime(
+        const std::tm* value,
+        char* destination,
+        size_t capacity) {
+    if (value == nullptr || destination == nullptr || capacity < 26) {
+        return nullptr;
+    }
+    return ::asctime_r(value, destination);
+}
+
+static char* ucrt_ctime(
+        const std::time_t* value,
+        char* destination,
+        size_t capacity) {
+    if (value == nullptr || destination == nullptr || capacity < 26) {
+        return nullptr;
+    }
+    std::tm brokenDown{};
+    if (ucrt_localtime(value, &brokenDown) == nullptr) return nullptr;
+    return ucrt_asctime(&brokenDown, destination, capacity);
+}
+
+static size_t ucrt_strftime(
+        char* destination,
+        size_t capacity,
+        const char* format,
+        const std::tm* value) {
+    if (destination == nullptr || capacity == 0 ||
+        format == nullptr || value == nullptr) {
+        return 0;
+    }
+    return std::strftime(destination, capacity, format, value);
+}
+
+} // namespace pesucrt
+
+// ==================================================
+// TESTE ISOLADO DAS FUNCOES DE DATA E HORA UCRT
+// ==================================================
+
+namespace {
+
+static std::string runUcrtTimeFunctionsTest() {
+    const std::time_t before = pesucrt::ucrt_time(nullptr);
+    std::time_t captured = 0;
+    const std::time_t now = pesucrt::ucrt_time(&captured);
+    const std::time_t after = pesucrt::ucrt_time(nullptr);
+
+    const bool timeOk =
+            now != static_cast<std::time_t>(-1) &&
+            captured == now && before <= now && now <= after;
+
+    const std::clock_t clockValue = pesucrt::ucrt_clock();
+    const bool clockOk = clockValue != static_cast<std::clock_t>(-1);
+
+    const bool difftimeOk =
+            std::fabs(pesucrt::ucrt_difftime(200, 150) - 50.0) < 1e-9 &&
+            std::fabs(pesucrt::ucrt_difftime(150, 200) + 50.0) < 1e-9;
+
+    // Data civil fixa: 2024-01-02 03:04:05.
+    std::tm known{};
+    known.tm_year = 124;
+    known.tm_mon = 0;
+    known.tm_mday = 2;
+    known.tm_hour = 3;
+    known.tm_min = 4;
+    known.tm_sec = 5;
+    known.tm_isdst = -1;
+
+    std::tm normalized = known;
+    const std::time_t converted = pesucrt::ucrt_mktime(&normalized);
+    const bool mktimeOk =
+            converted != static_cast<std::time_t>(-1) &&
+            normalized.tm_year == 124 &&
+            normalized.tm_mon == 0 &&
+            normalized.tm_mday == 2 &&
+            normalized.tm_hour == 3 &&
+            normalized.tm_min == 4 &&
+            normalized.tm_sec == 5;
+
+    std::tm local{};
+    const bool localtimeOk =
+            timeOk &&
+            pesucrt::ucrt_localtime(&now, &local) != nullptr &&
+            local.tm_year >= 100 && local.tm_year <= 300 &&
+            local.tm_mon >= 0 && local.tm_mon <= 11 &&
+            local.tm_mday >= 1 && local.tm_mday <= 31;
+
+    std::tm utc{};
+    const bool gmtimeOk =
+            timeOk &&
+            pesucrt::ucrt_gmtime(&now, &utc) != nullptr &&
+            utc.tm_year >= 100 && utc.tm_year <= 300 &&
+            utc.tm_mon >= 0 && utc.tm_mon <= 11 &&
+            utc.tm_mday >= 1 && utc.tm_mday <= 31;
+
+    char asctimeBuffer[64]{};
+    const bool asctimeOk =
+            gmtimeOk &&
+            pesucrt::ucrt_asctime(&utc, asctimeBuffer,
+                                  sizeof(asctimeBuffer)) != nullptr &&
+            std::strlen(asctimeBuffer) >= 25 &&
+            asctimeBuffer[24] == '\\n';
+
+    char ctimeBuffer[64]{};
+    const bool ctimeOk =
+            timeOk &&
+            pesucrt::ucrt_ctime(&now, ctimeBuffer,
+                                sizeof(ctimeBuffer)) != nullptr &&
+            std::strlen(ctimeBuffer) >= 25 &&
+            ctimeBuffer[24] == '\\n';
+
+    char formatted[64]{};
+    const size_t formattedLength =
+            pesucrt::ucrt_strftime(
+                    formatted, sizeof(formatted),
+                    "%Y-%m-%d %H:%M:%S", &known);
+    const bool strftimeOk =
+            formattedLength == 19 &&
+            std::strcmp(formatted, "2024-01-02 03:04:05") == 0;
+
+    const bool results[] = {
+        timeOk, clockOk, difftimeOk, mktimeOk, localtimeOk,
+        gmtimeOk, asctimeOk, ctimeOk, strftimeOk
+    };
+
+    int passed = 0;
+    for (bool result : results) {
+        if (result) ++passed;
+    }
+
+    const bool approved = passed == 9;
+    auto status = [](bool ok) -> const char* {
+        return ok ? "OK" : "FALHOU";
+    };
+
+    std::ostringstream report;
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES DE DATA E HORA UCRT\n"
+        << "========================================\n"
+        << "time: " << status(timeOk) << "\n"
+        << "clock: " << status(clockOk) << "\n"
+        << "difftime: " << status(difftimeOk) << "\n"
+        << "mktime: " << status(mktimeOk) << "\n"
+        << "localtime: " << status(localtimeOk) << "\n"
+        << "gmtime: " << status(gmtimeOk) << "\n"
+        << "asctime: " << status(asctimeOk) << "\n"
+        << "ctime: " << status(ctimeOk) << "\n"
+        << "strftime: " << status(strftimeOk) << "\n\n"
+        << "Funcoes verificadas: 9\n"
+        << "Funcoes aprovadas: " << passed << "\n"
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO") << "\n"
+        << "Escopo: wrappers locais sobre a biblioteca C do Android\n"
+        << "Fuso horario: configuracao local do dispositivo\n"
+        << "IAT do executavel: NAO ALTERADA\n"
+        << "UCRT do Windows: NAO SUBSTITUIDA\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: RELATORIO DAS FUNCOES DE DATA E HORA UCRT
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtTimeFunctionsReport(
+        JNIEnv* env, jobject) {
+    try {
+        const std::string report = runUcrtTimeFunctionsTest();
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes de data e hora UCRT.");
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste de data e hora UCRT.");
+    }
+}
+
 
 // ==================================================
 // INICIALIZAÇÃO JNI
