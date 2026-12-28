@@ -432,12 +432,10 @@ object NativeRuntime {
     // ==================================================
     // TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT
     //
-    // printf, sprintf, snprintf, puts, putchar,
-    // fopen, fclose, fread, fwrite, fseek,
-    // ftell, feof e ferror.
+    // 13 funções de entrada e saída.
     //
-    // Utiliza o diretório de cache privado do aplicativo.
-    // Não modifica a IAT nem executa o jogo.
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtStdioFunctions(
@@ -456,7 +454,14 @@ object NativeRuntime {
 
         return try {
 
-            nativeUcrtStdioFunctionsReport(cacheDirectory)
+            val report =
+                nativeUcrtStdioFunctionsReport(cacheDirectory)
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markStdioFunctionsImplemented()
+            }
+
+            report
 
         } catch (e: UnsatisfiedLinkError) {
 
