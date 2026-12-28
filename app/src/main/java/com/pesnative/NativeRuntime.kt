@@ -82,8 +82,10 @@ object NativeRuntime {
 
     private external fun nativeUcrtCtypeFunctionsReport(): String
 
-    // NOVO: WCTYPE UCRT
     private external fun nativeUcrtWctypeFunctionsReport(): String
+
+    // NOVO: WCHAR UCRT
+    private external fun nativeUcrtWcharFunctionsReport(): String
 
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
@@ -413,18 +415,19 @@ object NativeRuntime {
 
             val report = nativeUcrtStringFunctionsReport()
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markStringFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste de strings UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções de strings UCRT: ${e.message}"
         }
     }
@@ -452,18 +455,19 @@ object NativeRuntime {
             val report =
                 nativeUcrtStdioFunctionsReport(cacheDirectory)
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markStdioFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste de entrada e saída UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções de entrada e saída UCRT: ${e.message}"
         }
     }
@@ -484,18 +488,19 @@ object NativeRuntime {
 
             val report = nativeUcrtMathFunctionsReport()
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markMathFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste matemático UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções matemáticas UCRT: ${e.message}"
         }
     }
@@ -516,18 +521,19 @@ object NativeRuntime {
 
             val report = nativeUcrtTimeFunctionsReport()
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markTimeFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste de data e hora UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções de data e hora UCRT: ${e.message}"
         }
     }
@@ -548,30 +554,25 @@ object NativeRuntime {
 
             val report = nativeUcrtCtypeFunctionsReport()
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markCtypeFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste CTYPE UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções CTYPE UCRT: ${e.message}"
         }
     }
 
     // ==================================================
-    // NOVO: TESTE DAS FUNÇÕES WCTYPE UCRT
-    //
-    // 13 funções de classificação e conversão
-    // de caracteres wide, mais verificação de WEOF.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
+    // TESTE DAS FUNÇÕES WCTYPE UCRT
     // ==================================================
 
     fun testUcrtWctypeFunctions(): String {
@@ -586,19 +587,57 @@ object NativeRuntime {
 
             val report = nativeUcrtWctypeFunctionsReport()
 
-            if (report.contains("RESULTADO: APROVADO")) {
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
                 UcrtBaseRegistry.markWctypeFunctionsImplemented()
             }
 
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste WCTYPE UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções WCTYPE UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // NOVO: TESTE DAS FUNÇÕES WCHAR UCRT
+    //
+    // 13 funções de manipulação de strings wide.
+    // O registro só é atualizado se o relatório
+    // nativo indicar aprovação sem reprovação.
+    // ==================================================
+
+    fun testUcrtWcharFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtWcharFunctionsReport()
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
+                UcrtBaseRegistry.markWcharFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste WCHAR UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções WCHAR UCRT: ${e.message}"
         }
     }
 
