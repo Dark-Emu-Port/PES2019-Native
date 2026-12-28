@@ -11,25 +11,29 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ==================================================
-# BIBLIOTECA NATIVA PES 2019
+# BIBLIOTECA NATIVA PESNATIVE
 # ==================================================
 
 add_library(
     pesnative
     SHARED
 
-    # ==================================================
-    # RUNTIME PRINCIPAL E JNI
-    # ==================================================
-
+    # Runtime principal e JNI
     native-lib.cpp
 
     # ==================================================
-    # TRADUTOR ARM64
+    # TRADUTOR X64 PARA ARM64
     # ==================================================
 
     Arm64Translator.cpp
     TranslatorTest.cpp
+    X64Decoder.cpp
+
+    # ==================================================
+    # COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    # ==================================================
+
+    WindowsMemoryCompat.cpp
 
     # ==================================================
     # CARREGADOR PE
@@ -37,12 +41,6 @@ add_library(
 
     PeLoader.cpp
     PeSession.cpp
-
-    # ==================================================
-    # COMPATIBILIDADE DE MEMÓRIA WINDOWS
-    # ==================================================
-
-    WindowsMemoryCompat.cpp
 
     # ==================================================
     # TESTES UCRT - CTYPE
@@ -64,7 +62,7 @@ add_library(
 )
 
 # ==================================================
-# DIRETÓRIOS DE INCLUSÃO
+# DIRETÓRIO DOS HEADERS
 # ==================================================
 
 target_include_directories(
@@ -81,10 +79,6 @@ find_library(
     android-log-lib
     log
 )
-
-# ==================================================
-# LINKAGEM
-# ==================================================
 
 target_link_libraries(
     pesnative
@@ -104,7 +98,7 @@ target_compile_options(
 )
 
 # ==================================================
-# DEFINIÇÕES
+# DEFINIÇÕES DO PROJETO
 # ==================================================
 
 target_compile_definitions(
