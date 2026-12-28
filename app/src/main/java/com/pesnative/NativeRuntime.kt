@@ -82,6 +82,9 @@ object NativeRuntime {
 
     private external fun nativeUcrtCtypeFunctionsReport(): String
 
+    // NOVO: WCTYPE UCRT
+    private external fun nativeUcrtWctypeFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -375,10 +378,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES DE MEMÓRIA UCRT
-    //
-    // malloc, calloc, realloc e free.
-    //
-    // Não modifica a IAT nem executa o jogo.
     // ==================================================
 
     fun testUcrtMemoryFunctions(): String {
@@ -400,11 +399,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES DE STRINGS UCRT
-    //
-    // 21 funções de strings ASCII.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtStringFunctions(): String {
@@ -437,11 +431,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT
-    //
-    // 13 funções de entrada e saída.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtStdioFunctions(
@@ -481,11 +470,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES MATEMÁTICAS UCRT
-    //
-    // 20 funções matemáticas.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtMathFunctions(): String {
@@ -518,11 +502,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES DE DATA E HORA UCRT
-    //
-    // 9 funções de data e hora.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtTimeFunctions(): String {
@@ -555,12 +534,6 @@ object NativeRuntime {
 
     // ==================================================
     // TESTE DAS FUNÇÕES CTYPE UCRT
-    //
-    // 13 funções de classificação e conversão
-    // de caracteres, mais um teste de segurança.
-    //
-    // O registro é atualizado somente se
-    // o teste nativo for aprovado.
     // ==================================================
 
     fun testUcrtCtypeFunctions(): String {
@@ -588,6 +561,44 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             "Falha no teste das funções CTYPE UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // NOVO: TESTE DAS FUNÇÕES WCTYPE UCRT
+    //
+    // 13 funções de classificação e conversão
+    // de caracteres wide, mais verificação de WEOF.
+    //
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
+    // ==================================================
+
+    fun testUcrtWctypeFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtWctypeFunctionsReport()
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markWctypeFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste WCTYPE UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções WCTYPE UCRT: ${e.message}"
         }
     }
 
