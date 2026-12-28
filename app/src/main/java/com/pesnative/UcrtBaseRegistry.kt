@@ -45,11 +45,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 21 FUNÇÕES DE STRINGS VALIDADAS
-    //
-    // Teste nativo: RESULTADO APROVADO
-    // Escopo: implementações locais de strings ASCII.
-    //
-    // Não representa substituição da UCRT do Windows.
     // ==================================================
 
     private val testedStringFunctions = listOf(
@@ -78,11 +73,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 13 FUNÇÕES DE ENTRADA E SAÍDA VALIDADAS
-    //
-    // Escopo: wrappers locais sobre a biblioteca
-    // C do Android.
-    //
-    // Não representam substituição da UCRT do Windows.
     // ==================================================
 
     private val testedStdioFunctions = listOf(
@@ -103,11 +93,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 20 FUNÇÕES MATEMÁTICAS VALIDADAS
-    //
-    // Escopo: wrappers locais sobre a biblioteca
-    // matemática do Android.
-    //
-    // Não representam substituição da UCRT do Windows.
     // ==================================================
 
     private val testedMathFunctions = listOf(
@@ -131,6 +116,27 @@ object UcrtBaseRegistry {
         "log10",
         "exp",
         "fmod"
+    )
+
+    // ==================================================
+    // 9 FUNÇÕES DE DATA E HORA VALIDADAS
+    //
+    // Escopo: wrappers locais sobre a biblioteca
+    // de tempo do Android.
+    //
+    // Não representam substituição da UCRT do Windows.
+    // ==================================================
+
+    private val testedTimeFunctions = listOf(
+        "time",
+        "clock",
+        "difftime",
+        "mktime",
+        "localtime",
+        "gmtime",
+        "asctime",
+        "ctime",
+        "strftime"
     )
 
     // ==================================================
@@ -448,8 +454,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // REGISTRO DAS 21 FUNÇÕES DE STRINGS IMPLEMENTADAS
-    //
-    // Chamado após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -476,24 +480,14 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES DE STRINGS TESTADAS
-    // ==================================================
-
     fun testedStringFunctionsCount(): Int =
         testedStringFunctions.size
-
-    // ==================================================
-    // LISTA DE FUNÇÕES DE STRINGS TESTADAS
-    // ==================================================
 
     fun testedStringFunctions(): List<String> =
         testedStringFunctions.toList()
 
     // ==================================================
     // REGISTRO DAS 13 FUNÇÕES DE ENTRADA E SAÍDA
-    //
-    // Chamado somente após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -520,24 +514,14 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES DE ENTRADA E SAÍDA
-    // ==================================================
-
     fun testedStdioFunctionsCount(): Int =
         testedStdioFunctions.size
-
-    // ==================================================
-    // LISTA DE FUNÇÕES DE ENTRADA E SAÍDA
-    // ==================================================
 
     fun testedStdioFunctions(): List<String> =
         testedStdioFunctions.toList()
 
     // ==================================================
     // REGISTRO DAS 20 FUNÇÕES MATEMÁTICAS IMPLEMENTADAS
-    //
-    // Chamado somente após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -564,19 +548,55 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES MATEMÁTICAS TESTADAS
-    // ==================================================
-
     fun testedMathFunctionsCount(): Int =
         testedMathFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES MATEMÁTICAS TESTADAS
-    // ==================================================
-
     fun testedMathFunctions(): List<String> =
         testedMathFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 9 FUNÇÕES DE DATA E HORA IMPLEMENTADAS
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markTimeFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedTimeFunctions) {
+
+            val function = identify(name) ?: continue
+
+            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES DE DATA E HORA TESTADAS
+    // ==================================================
+
+    fun testedTimeFunctionsCount(): Int =
+        testedTimeFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES DE DATA E HORA TESTADAS
+    // ==================================================
+
+    fun testedTimeFunctions(): List<String> =
+        testedTimeFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
