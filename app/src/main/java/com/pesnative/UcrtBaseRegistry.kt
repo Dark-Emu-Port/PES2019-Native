@@ -1,4 +1,3 @@
-
 package com.pesnative
 
 import java.util.Locale
@@ -44,6 +43,13 @@ object UcrtBaseRegistry {
         "tow", "wct", "mbtow", "wctom"
     )
 
+    // ==================================================
+    // 16 FUNÇÕES DE STRINGS VALIDADAS
+    //
+    // Teste nativo: RESULTADO APROVADO
+    // Escopo: implementações locais ASCII.
+    // ==================================================
+
     private val testedStringFunctions = listOf(
         "strlen",
         "strcmp",
@@ -52,7 +58,16 @@ object UcrtBaseRegistry {
         "strcat",
         "strchr",
         "strstr",
-        "_stricmp"
+        "_stricmp",
+
+        "strncmp",
+        "strnlen",
+        "strrchr",
+        "strspn",
+        "strcspn",
+        "strpbrk",
+        "_strnicmp",
+        "strtok"
     )
 
     // ==================================================
@@ -368,7 +383,7 @@ object UcrtBaseRegistry {
     }
 
     // ==================================================
-    // REGISTRO DAS FUNÇÕES DE STRINGS IMPLEMENTADAS
+    // REGISTRO DAS 16 FUNÇÕES DE STRINGS IMPLEMENTADAS
     //
     // Chamado após aprovação do teste nativo.
     //
@@ -399,6 +414,20 @@ object UcrtBaseRegistry {
 
         return updated
     }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES DE STRINGS TESTADAS
+    // ==================================================
+
+    fun testedStringFunctionsCount(): Int =
+        testedStringFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES DE STRINGS TESTADAS
+    // ==================================================
+
+    fun testedStringFunctions(): List<String> =
+        testedStringFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
