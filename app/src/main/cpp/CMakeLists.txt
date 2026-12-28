@@ -23,6 +23,7 @@ add_library(pesnative SHARED
 
     # Compatibilidade UCRT
     native-lib-ucrt-ctype.cpp
+    native-lib-ucrt-wctype.cpp
 )
 
 target_include_directories(pesnative PRIVATE
