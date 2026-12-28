@@ -76,6 +76,8 @@ object NativeRuntime {
         cacheDirectory: String
     ): String
 
+    private external fun nativeUcrtMathFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -470,6 +472,43 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             "Falha no teste das funções de entrada e saída UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES MATEMÁTICAS UCRT
+    //
+    // 20 funções matemáticas.
+    //
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
+    // ==================================================
+
+    fun testUcrtMathFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtMathFunctionsReport()
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markMathFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste matemático UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções matemáticas UCRT: ${e.message}"
         }
     }
 
