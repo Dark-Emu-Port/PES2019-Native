@@ -1841,6 +1841,214 @@ static int ucrt_stricmp(
     return static_cast<int>(a) - static_cast<int>(b);
 }
 
+
+static int ucrt_strncmp(
+        const char* left,
+        const char* right,
+        size_t count) {
+
+    if (count == 0) return 0;
+
+    if (left == nullptr || right == nullptr) {
+        return left == right ? 0 : (left == nullptr ? -1 : 1);
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        const unsigned char a =
+                static_cast<unsigned char>(left[i]);
+        const unsigned char b =
+                static_cast<unsigned char>(right[i]);
+
+        if (a != b) {
+            return static_cast<int>(a) -
+                   static_cast<int>(b);
+        }
+
+        if (a == '\0') return 0;
+    }
+
+    return 0;
+}
+
+static size_t ucrt_strnlen(
+        const char* text,
+        size_t maximum) {
+
+    if (text == nullptr) return 0;
+
+    size_t length = 0;
+
+    while (length < maximum && text[length] != '\0') {
+        ++length;
+    }
+
+    return length;
+}
+
+static char* ucrt_strrchr(
+        const char* text,
+        int character) {
+
+    if (text == nullptr) return nullptr;
+
+    const unsigned char target =
+            static_cast<unsigned char>(character);
+
+    const char* last = nullptr;
+
+    while (true) {
+        if (static_cast<unsigned char>(*text) == target) {
+            last = text;
+        }
+
+        if (*text == '\0') break;
+        ++text;
+    }
+
+    return const_cast<char*>(last);
+}
+
+static bool ucrt_contains(
+        const char* set,
+        unsigned char character) {
+
+    if (set == nullptr) return false;
+
+    while (*set != '\0') {
+        if (static_cast<unsigned char>(*set) == character) {
+            return true;
+        }
+        ++set;
+    }
+
+    return false;
+}
+
+static size_t ucrt_strspn(
+        const char* text,
+        const char* accepted) {
+
+    if (text == nullptr || accepted == nullptr) return 0;
+
+    size_t length = 0;
+
+    while (text[length] != '\0' &&
+           ucrt_contains(
+                   accepted,
+                   static_cast<unsigned char>(text[length]))) {
+        ++length;
+    }
+
+    return length;
+}
+
+static size_t ucrt_strcspn(
+        const char* text,
+        const char* rejected) {
+
+    if (text == nullptr) return 0;
+    if (rejected == nullptr) return ucrt_strlen(text);
+
+    size_t length = 0;
+
+    while (text[length] != '\0' &&
+           !ucrt_contains(
+                   rejected,
+                   static_cast<unsigned char>(text[length]))) {
+        ++length;
+    }
+
+    return length;
+}
+
+static char* ucrt_strpbrk(
+        const char* text,
+        const char* accepted) {
+
+    if (text == nullptr || accepted == nullptr) return nullptr;
+
+    while (*text != '\0') {
+        if (ucrt_contains(
+                accepted,
+                static_cast<unsigned char>(*text))) {
+            return const_cast<char*>(text);
+        }
+        ++text;
+    }
+
+    return nullptr;
+}
+
+static int ucrt_strnicmp(
+        const char* left,
+        const char* right,
+        size_t count) {
+
+    if (count == 0) return 0;
+
+    if (left == nullptr || right == nullptr) {
+        return left == right ? 0 : (left == nullptr ? -1 : 1);
+    }
+
+    for (size_t i = 0; i < count; ++i) {
+        const unsigned char a = asciiLower(
+                static_cast<unsigned char>(left[i]));
+        const unsigned char b = asciiLower(
+                static_cast<unsigned char>(right[i]));
+
+        if (a != b) {
+            return static_cast<int>(a) -
+                   static_cast<int>(b);
+        }
+
+        if (a == '\0') return 0;
+    }
+
+    return 0;
+}
+
+static char* ucrt_strtok(
+        char* text,
+        const char* delimiters) {
+
+    static thread_local char* nextToken = nullptr;
+
+    if (delimiters == nullptr) return nullptr;
+
+    if (text != nullptr) nextToken = text;
+    if (nextToken == nullptr) return nullptr;
+
+    while (*nextToken != '\0' &&
+           ucrt_contains(
+                   delimiters,
+                   static_cast<unsigned char>(*nextToken))) {
+        ++nextToken;
+    }
+
+    if (*nextToken == '\0') {
+        nextToken = nullptr;
+        return nullptr;
+    }
+
+    char* token = nextToken;
+
+    while (*nextToken != '\0' &&
+           !ucrt_contains(
+                   delimiters,
+                   static_cast<unsigned char>(*nextToken))) {
+        ++nextToken;
+    }
+
+    if (*nextToken != '\0') {
+        *nextToken = '\0';
+        ++nextToken;
+    } else {
+        nextToken = nullptr;
+    }
+
+    return token;
+}
+
 } // namespace pesucrt
 
 // ==================================================
@@ -1859,56 +2067,45 @@ static std::string runUcrtStringFunctionsTest() {
     bool strchrOk = false;
     bool strstrOk = false;
     bool stricmpOk = false;
+    bool strncmpOk = false;
+    bool strnlenOk = false;
+    bool strrchrOk = false;
+    bool strspnOk = false;
+    bool strcspnOk = false;
+    bool strpbrkOk = false;
+    bool strnicmpOk = false;
+    bool strtokOk = false;
 
-    // --------------------------------------------------
     // strlen
-    // --------------------------------------------------
-
     strlenOk =
             pesucrt::ucrt_strlen("PES 2019") == 8 &&
             pesucrt::ucrt_strlen("") == 0;
 
-    // --------------------------------------------------
     // strcmp
-    // --------------------------------------------------
-
     strcmpOk =
             pesucrt::ucrt_strcmp("PES", "PES") == 0 &&
             pesucrt::ucrt_strcmp("ABC", "ABD") < 0 &&
             pesucrt::ucrt_strcmp("ABD", "ABC") > 0;
 
-    // --------------------------------------------------
     // strcpy
-    // --------------------------------------------------
-
     {
         char destination[32] = {};
-
         char* result = pesucrt::ucrt_strcpy(
-                destination,
-                "PES 2019"
-        );
+                destination, "PES 2019");
 
         strcpyOk =
                 result == destination &&
                 std::strcmp(destination, "PES 2019") == 0;
     }
 
-    // --------------------------------------------------
     // strncpy
-    // --------------------------------------------------
-
     {
         char destination[8] = {
-                'X', 'X', 'X', 'X',
-                'X', 'X', 'X', 'X'
+                'X', 'X', 'X', 'X', 'X', 'X', 'X', 'X'
         };
 
         char* result = pesucrt::ucrt_strncpy(
-                destination,
-                "PES",
-                sizeof(destination)
-        );
+                destination, "PES", sizeof(destination));
 
         strncpyOk =
                 result == destination &&
@@ -1920,92 +2117,123 @@ static std::string runUcrtStringFunctionsTest() {
                 destination[7] == '\0';
     }
 
-    // --------------------------------------------------
     // strcat
-    // --------------------------------------------------
-
     {
         char destination[32] = "PES ";
-
         char* result = pesucrt::ucrt_strcat(
-                destination,
-                "2019"
-        );
+                destination, "2019");
 
         strcatOk =
                 result == destination &&
                 std::strcmp(destination, "PES 2019") == 0;
     }
 
-    // --------------------------------------------------
     // strchr
-    // --------------------------------------------------
-
     {
         const char text[] = "PES 2019";
-
         char* found = pesucrt::ucrt_strchr(text, '2');
         char* missing = pesucrt::ucrt_strchr(text, 'X');
         char* terminator = pesucrt::ucrt_strchr(text, '\0');
 
         strchrOk =
-                found != nullptr &&
-                *found == '2' &&
+                found == text + 4 &&
                 missing == nullptr &&
                 terminator == text + 8;
     }
 
-    // --------------------------------------------------
     // strstr
-    // --------------------------------------------------
-
     {
         const char text[] = "PES 2019 Native";
-
-        char* found = pesucrt::ucrt_strstr(
-                text,
-                "2019"
-        );
-
-        char* missing = pesucrt::ucrt_strstr(
-                text,
-                "FIFA"
-        );
-
-        char* emptySearch = pesucrt::ucrt_strstr(
-                text,
-                ""
-        );
+        char* found = pesucrt::ucrt_strstr(text, "2019");
+        char* missing = pesucrt::ucrt_strstr(text, "FIFA");
+        char* emptySearch = pesucrt::ucrt_strstr(text, "");
 
         strstrOk =
-                found != nullptr &&
-                std::strncmp(found, "2019", 4) == 0 &&
+                found == text + 4 &&
                 missing == nullptr &&
                 emptySearch == text;
     }
 
-    // --------------------------------------------------
-    // _stricmp
-    // --------------------------------------------------
-
+    // _stricmp (ASCII)
     stricmpOk =
             pesucrt::ucrt_stricmp("PES 2019", "pes 2019") == 0 &&
             pesucrt::ucrt_stricmp("ABC", "ABD") < 0 &&
             pesucrt::ucrt_stricmp("ABD", "ABC") > 0;
 
-    // --------------------------------------------------
-    // RESULTADO
-    // --------------------------------------------------
+    // strncmp
+    strncmpOk =
+            pesucrt::ucrt_strncmp("PES 2019", "PES 2020", 4) == 0 &&
+            pesucrt::ucrt_strncmp("ABC", "ABD", 3) < 0 &&
+            pesucrt::ucrt_strncmp("ABC", "XYZ", 0) == 0;
+
+    // strnlen
+    strnlenOk =
+            pesucrt::ucrt_strnlen("PES 2019", 3) == 3 &&
+            pesucrt::ucrt_strnlen("PES 2019", 20) == 8 &&
+            pesucrt::ucrt_strnlen("", 10) == 0;
+
+    // strrchr
+    {
+        const char text[] = "PES 2019 PES";
+        char* lastP = pesucrt::ucrt_strrchr(text, 'P');
+        char* terminator = pesucrt::ucrt_strrchr(text, '\0');
+        char* missing = pesucrt::ucrt_strrchr(text, 'X');
+
+        strrchrOk =
+                lastP == text + 9 &&
+                terminator == text + 12 &&
+                missing == nullptr;
+    }
+
+    // strspn
+    strspnOk =
+            pesucrt::ucrt_strspn("12345PES", "0123456789") == 5 &&
+            pesucrt::ucrt_strspn("PES2019", "PES") == 3 &&
+            pesucrt::ucrt_strspn("", "PES") == 0;
+
+    // strcspn
+    strcspnOk =
+            pesucrt::ucrt_strcspn("PES2019", "0123456789") == 3 &&
+            pesucrt::ucrt_strcspn("PES", "XYZ") == 3 &&
+            pesucrt::ucrt_strcspn("", "PES") == 0;
+
+    // strpbrk
+    {
+        const char text[] = "PES 2019 Native";
+        char* found = pesucrt::ucrt_strpbrk(text, "0123456789");
+        char* missing = pesucrt::ucrt_strpbrk(text, "XYZ");
+
+        strpbrkOk =
+                found == text + 4 &&
+                missing == nullptr;
+    }
+
+    // _strnicmp (ASCII)
+    strnicmpOk =
+            pesucrt::ucrt_strnicmp("PES 2019", "pes 2020", 4) == 0 &&
+            pesucrt::ucrt_strnicmp("ABC", "ABD", 3) < 0 &&
+            pesucrt::ucrt_strnicmp("ABC", "XYZ", 0) == 0;
+
+    // strtok
+    {
+        char text[] = ",PES,,2019,Native,";
+        char* first = pesucrt::ucrt_strtok(text, ",");
+        char* second = pesucrt::ucrt_strtok(nullptr, ",");
+        char* third = pesucrt::ucrt_strtok(nullptr, ",");
+        char* fourth = pesucrt::ucrt_strtok(nullptr, ",");
+
+        strtokOk =
+                first != nullptr && std::strcmp(first, "PES") == 0 &&
+                second != nullptr && std::strcmp(second, "2019") == 0 &&
+                third != nullptr && std::strcmp(third, "Native") == 0 &&
+                fourth == nullptr;
+    }
 
     const bool approved =
-            strlenOk &&
-            strcmpOk &&
-            strcpyOk &&
-            strncpyOk &&
-            strcatOk &&
-            strchrOk &&
-            strstrOk &&
-            stricmpOk;
+            strlenOk && strcmpOk && strcpyOk && strncpyOk &&
+            strcatOk && strchrOk && strstrOk && stricmpOk &&
+            strncmpOk && strnlenOk && strrchrOk && strspnOk &&
+            strcspnOk && strpbrkOk && strnicmpOk && strtokOk;
 
     auto status = [](bool ok) -> const char* {
         return ok ? "OK" : "FALHOU";
@@ -2017,22 +2245,22 @@ static std::string runUcrtStringFunctionsTest() {
         << "PES 2019 NATIVE\n"
         << "TESTE DAS FUNCOES DE STRINGS UCRT\n"
         << "========================================\n"
-        << "strlen: "
-        << status(strlenOk) << "\n"
-        << "strcmp: "
-        << status(strcmpOk) << "\n"
-        << "strcpy: "
-        << status(strcpyOk) << "\n"
-        << "strncpy: "
-        << status(strncpyOk) << "\n"
-        << "strcat: "
-        << status(strcatOk) << "\n"
-        << "strchr: "
-        << status(strchrOk) << "\n"
-        << "strstr: "
-        << status(strstrOk) << "\n"
-        << "_stricmp (ASCII): "
-        << status(stricmpOk) << "\n\n"
+        << "strlen: " << status(strlenOk) << "\n"
+        << "strcmp: " << status(strcmpOk) << "\n"
+        << "strcpy: " << status(strcpyOk) << "\n"
+        << "strncpy: " << status(strncpyOk) << "\n"
+        << "strcat: " << status(strcatOk) << "\n"
+        << "strchr: " << status(strchrOk) << "\n"
+        << "strstr: " << status(strstrOk) << "\n"
+        << "_stricmp (ASCII): " << status(stricmpOk) << "\n"
+        << "strncmp: " << status(strncmpOk) << "\n"
+        << "strnlen: " << status(strnlenOk) << "\n"
+        << "strrchr: " << status(strrchrOk) << "\n"
+        << "strspn: " << status(strspnOk) << "\n"
+        << "strcspn: " << status(strcspnOk) << "\n"
+        << "strpbrk: " << status(strpbrkOk) << "\n"
+        << "_strnicmp (ASCII): " << status(strnicmpOk) << "\n"
+        << "strtok: " << status(strtokOk) << "\n\n"
         << "RESULTADO: "
         << (approved ? "APROVADO" : "REPROVADO")
         << "\n"
