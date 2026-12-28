@@ -3124,7 +3124,7 @@ static std::string runUcrtTimeFunctionsTest() {
             pesucrt::ucrt_asctime(&utc, asctimeBuffer,
                                   sizeof(asctimeBuffer)) != nullptr &&
             std::strlen(asctimeBuffer) >= 25 &&
-            asctimeBuffer[24] == '\\n';
+            asctimeBuffer[24] == '\n';
 
     char ctimeBuffer[64]{};
     const bool ctimeOk =
@@ -3132,7 +3132,7 @@ static std::string runUcrtTimeFunctionsTest() {
             pesucrt::ucrt_ctime(&now, ctimeBuffer,
                                 sizeof(ctimeBuffer)) != nullptr &&
             std::strlen(ctimeBuffer) >= 25 &&
-            ctimeBuffer[24] == '\\n';
+            ctimeBuffer[24] == '\n';
 
     char formatted[64]{};
     const size_t formattedLength =
