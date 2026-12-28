@@ -293,6 +293,10 @@ class MainActivity : Activity() {
             testUcrtStdioFunctions()
         }
 
+        button("Testar funções Matemáticas UCRT") {
+            testUcrtMathFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -5997,6 +6001,57 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES MATEMÁTICAS UCRT
+    // ==========================================
+
+    private fun testUcrtMathFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções Matemáticas UCRT",
+            "Validando abs, labs, llabs, sqrt, pow, ceil, floor, round, " +
+                "trunc, sin, cos, tan, asin, acos, atan, atan2, log, " +
+                "log10, exp e fmod."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtMathFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES MATEMÁTICAS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES MATEMÁTICAS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções Matemáticas UCRT aprovadas"
+                    } else {
+                        "Resultado do teste Matemático UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6011,6 +6066,8 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedStringFunctions()
         val testedStdioFunctions =
             UcrtBaseRegistry.testedStdioFunctions()
+        val testedMathFunctions =
+            UcrtBaseRegistry.testedMathFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6022,10 +6079,17 @@ class MainActivity : Activity() {
                 UcrtFunctionStatus.IMPLEMENTED
         }
 
+        val implementedMathCount = testedMathFunctions.count { name ->
+            UcrtBaseRegistry.find(name)?.status ==
+                UcrtFunctionStatus.IMPLEMENTED
+        }
+
         val pendingStringCount =
             testedStringFunctions.size - implementedStringCount
         val pendingStdioCount =
             testedStdioFunctions.size - implementedStdioCount
+        val pendingMathCount =
+            testedMathFunctions.size - implementedMathCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6067,6 +6131,22 @@ class MainActivity : Activity() {
             }
 
             appendLine()
+            appendLine("FUNCOES MATEMATICAS")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedMathFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedMathCount")
+            appendLine("PENDENTES: $pendingMathCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - MATEMATICA")
+            appendLine("----------------------------------------")
+
+            testedMathFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
             appendLine("ESTATISTICAS GERAIS DO REGISTRO")
             appendLine("----------------------------------------")
             appendLine("Total de registros: ${statistics["total"] ?: 0}")
@@ -6084,12 +6164,16 @@ class MainActivity : Activity() {
                 "RESULTADO ENTRADA E SAIDA: " +
                     if (pendingStdioCount == 0) "APROVADO" else "PENDENTE"
             )
+            appendLine(
+                "RESULTADO MATEMATICA: " +
+                    if (pendingMathCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
-            appendLine("As funcoes de entrada e saida so sao marcadas apos")
-            appendLine("a aprovacao do respectivo teste nativo.")
+            appendLine("As funcoes de entrada e saida e matematicas so sao")
+            appendLine("marcadas apos a aprovacao dos respectivos testes nativos.")
         }
 
         showReport(
