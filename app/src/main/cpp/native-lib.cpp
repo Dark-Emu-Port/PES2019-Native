@@ -1804,6 +1804,96 @@ static unsigned char asciiLower(unsigned char value) {
     return value;
 }
 
+static unsigned char asciiUpper(unsigned char value) {
+    if (value >= 'a' && value <= 'z') {
+        return static_cast<unsigned char>(
+                value - 'a' + 'A'
+        );
+    }
+
+    return value;
+}
+
+// Compatibilidade local estilo Microsoft CRT.
+// Estas rotinas trabalham somente com ASCII.
+static char* ucrt_strlwr(char* text) {
+    if (text == nullptr) return nullptr;
+
+    for (char* current = text; *current != '\0'; ++current) {
+        *current = static_cast<char>(
+                asciiLower(static_cast<unsigned char>(*current))
+        );
+    }
+
+    return text;
+}
+
+static char* ucrt_strupr(char* text) {
+    if (text == nullptr) return nullptr;
+
+    for (char* current = text; *current != '\0'; ++current) {
+        *current = static_cast<char>(
+                asciiUpper(static_cast<unsigned char>(*current))
+        );
+    }
+
+    return text;
+}
+
+static char* ucrt_strrev(char* text) {
+    if (text == nullptr) return nullptr;
+
+    size_t length = ucrt_strlen(text);
+    if (length < 2) return text;
+
+    size_t left = 0;
+    size_t right = length - 1;
+
+    while (left < right) {
+        const char temporary = text[left];
+        text[left] = text[right];
+        text[right] = temporary;
+        ++left;
+        --right;
+    }
+
+    return text;
+}
+
+static char* ucrt_strset(char* text, int character) {
+    if (text == nullptr) return nullptr;
+
+    const char replacement = static_cast<char>(
+            static_cast<unsigned char>(character)
+    );
+
+    for (char* current = text; *current != '\0'; ++current) {
+        *current = replacement;
+    }
+
+    return text;
+}
+
+static char* ucrt_strnset(
+        char* text,
+        int character,
+        size_t count) {
+
+    if (text == nullptr) return nullptr;
+
+    const char replacement = static_cast<char>(
+            static_cast<unsigned char>(character)
+    );
+
+    size_t i = 0;
+    while (i < count && text[i] != '\0') {
+        text[i] = replacement;
+        ++i;
+    }
+
+    return text;
+}
+
 static int ucrt_stricmp(
         const char* left,
         const char* right) {
@@ -2075,6 +2165,11 @@ static std::string runUcrtStringFunctionsTest() {
     bool strpbrkOk = false;
     bool strnicmpOk = false;
     bool strtokOk = false;
+    bool strlwrOk = false;
+    bool struprOk = false;
+    bool strrevOk = false;
+    bool strsetOk = false;
+    bool strnsetOk = false;
 
     // strlen
     strlenOk =
@@ -2229,11 +2324,70 @@ static std::string runUcrtStringFunctionsTest() {
                 fourth == nullptr;
     }
 
+    // _strlwr (ASCII)
+    {
+        char text[] = "PES 2019 Native";
+        char* result = pesucrt::ucrt_strlwr(text);
+
+        strlwrOk =
+                result == text &&
+                std::strcmp(text, "pes 2019 native") == 0;
+    }
+
+    // _strupr (ASCII)
+    {
+        char text[] = "pes 2019 Native";
+        char* result = pesucrt::ucrt_strupr(text);
+
+        struprOk =
+                result == text &&
+                std::strcmp(text, "PES 2019 NATIVE") == 0;
+    }
+
+    // _strrev
+    {
+        char text[] = "PES 2019";
+        char* result = pesucrt::ucrt_strrev(text);
+        char empty[] = "";
+
+        strrevOk =
+                result == text &&
+                std::strcmp(text, "9102 SEP") == 0 &&
+                pesucrt::ucrt_strrev(empty) == empty &&
+                std::strcmp(empty, "") == 0;
+    }
+
+    // _strset
+    {
+        char text[] = "PES 2019";
+        char* result = pesucrt::ucrt_strset(text, 'X');
+
+        strsetOk =
+                result == text &&
+                std::strcmp(text, "XXXXXXX") == 0;
+    }
+
+    // _strnset
+    {
+        char text[] = "PES 2019";
+        char* result = pesucrt::ucrt_strnset(text, 'X', 3);
+        char unchanged[] = "PES";
+        char* zeroCount = pesucrt::ucrt_strnset(unchanged, 'X', 0);
+
+        strnsetOk =
+                result == text &&
+                std::strcmp(text, "XXX 2019") == 0 &&
+                zeroCount == unchanged &&
+                std::strcmp(unchanged, "PES") == 0;
+    }
+
     const bool approved =
             strlenOk && strcmpOk && strcpyOk && strncpyOk &&
             strcatOk && strchrOk && strstrOk && stricmpOk &&
             strncmpOk && strnlenOk && strrchrOk && strspnOk &&
-            strcspnOk && strpbrkOk && strnicmpOk && strtokOk;
+            strcspnOk && strpbrkOk && strnicmpOk && strtokOk &&
+            strlwrOk && struprOk && strrevOk && strsetOk &&
+            strnsetOk;
 
     auto status = [](bool ok) -> const char* {
         return ok ? "OK" : "FALHOU";
@@ -2260,10 +2414,16 @@ static std::string runUcrtStringFunctionsTest() {
         << "strcspn: " << status(strcspnOk) << "\n"
         << "strpbrk: " << status(strpbrkOk) << "\n"
         << "_strnicmp (ASCII): " << status(strnicmpOk) << "\n"
-        << "strtok: " << status(strtokOk) << "\n\n"
+        << "strtok: " << status(strtokOk) << "\n"
+        << "_strlwr (ASCII): " << status(strlwrOk) << "\n"
+        << "_strupr (ASCII): " << status(struprOk) << "\n"
+        << "_strrev: " << status(strrevOk) << "\n"
+        << "_strset: " << status(strsetOk) << "\n"
+        << "_strnset: " << status(strnsetOk) << "\n\n"
         << "RESULTADO: "
         << (approved ? "APROVADO" : "REPROVADO")
         << "\n"
+        << "Funcoes verificadas: 21\n"
         << "Escopo: implementacoes locais de strings ASCII\n"
         << "IAT do executavel: NAO ALTERADA\n"
         << "UCRT do Windows: NAO SUBSTITUIDA\n"
