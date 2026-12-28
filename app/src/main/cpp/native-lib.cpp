@@ -19,6 +19,9 @@
 #include <exception>
 #include <sstream>
 #include <fstream>
+#include <cstdio>
+#include <cstdarg>
+#include <unistd.h>
 
 #include "PeLoader.h"
 #include "MemoryRuntimeTest.h"
@@ -2459,6 +2462,314 @@ Java_com_pesnative_NativeRuntime_nativeUcrtStringFunctionsReport(
         return env->NewStringUTF(
                 "ERRO: falha inesperada no teste de strings UCRT."
         );
+    }
+}
+
+
+// ==================================================
+// IMPLEMENTACOES LOCAIS DE ENTRADA E SAIDA UCRT
+// ==================================================
+
+// Estas funcoes encapsulam a biblioteca C fornecida pelo Android (Bionic).
+// Sao testes locais de compatibilidade: nao substituem a UCRT do Windows,
+// nao alteram a IAT do PES2019.exe e nao executam o jogo.
+
+namespace pesucrt {
+
+static int ucrt_printf(const char* format, ...) {
+    if (format == nullptr) return -1;
+
+    va_list args;
+    va_start(args, format);
+    const int result = std::vprintf(format, args);
+    va_end(args);
+    return result;
+}
+
+static int ucrt_sprintf(char* destination, const char* format, ...) {
+    if (destination == nullptr || format == nullptr) return -1;
+
+    va_list args;
+    va_start(args, format);
+    const int result = std::vsprintf(destination, format, args);
+    va_end(args);
+    return result;
+}
+
+static int ucrt_snprintf(
+        char* destination, size_t capacity,
+        const char* format, ...) {
+    if (format == nullptr || (destination == nullptr && capacity != 0)) {
+        return -1;
+    }
+
+    va_list args;
+    va_start(args, format);
+    const int result = std::vsnprintf(destination, capacity, format, args);
+    va_end(args);
+    return result;
+}
+
+static int ucrt_puts(const char* text) {
+    if (text == nullptr) return EOF;
+    return std::puts(text);
+}
+
+static int ucrt_putchar(int character) {
+    return std::putchar(character);
+}
+
+static FILE* ucrt_fopen(const char* path, const char* mode) {
+    if (path == nullptr || mode == nullptr) return nullptr;
+    return std::fopen(path, mode);
+}
+
+static int ucrt_fclose(FILE* file) {
+    if (file == nullptr) return EOF;
+    return std::fclose(file);
+}
+
+static size_t ucrt_fread(
+        void* destination, size_t size, size_t count, FILE* file) {
+    if (file == nullptr || (destination == nullptr && size != 0 && count != 0)) {
+        return 0;
+    }
+    return std::fread(destination, size, count, file);
+}
+
+static size_t ucrt_fwrite(
+        const void* source, size_t size, size_t count, FILE* file) {
+    if (file == nullptr || (source == nullptr && size != 0 && count != 0)) {
+        return 0;
+    }
+    return std::fwrite(source, size, count, file);
+}
+
+static int ucrt_fseek(FILE* file, long offset, int origin) {
+    if (file == nullptr) return -1;
+    return std::fseek(file, offset, origin);
+}
+
+static long ucrt_ftell(FILE* file) {
+    if (file == nullptr) return -1L;
+    return std::ftell(file);
+}
+
+static int ucrt_feof(FILE* file) {
+    if (file == nullptr) return 0;
+    return std::feof(file);
+}
+
+static int ucrt_ferror(FILE* file) {
+    if (file == nullptr) return 1;
+    return std::ferror(file);
+}
+
+static void ucrt_clearerr(FILE* file) {
+    if (file != nullptr) std::clearerr(file);
+}
+
+} // namespace pesucrt
+
+// ==================================================
+// TESTE ISOLADO DAS FUNCOES DE ENTRADA E SAIDA UCRT
+// ==================================================
+
+namespace {
+
+static std::string runUcrtStdioFunctionsTest(
+        const std::string& cacheDirectory) {
+
+    bool printfOk = false;
+    bool sprintfOk = false;
+    bool snprintfOk = false;
+    bool putsOk = false;
+    bool putcharOk = false;
+    bool fopenOk = false;
+    bool fcloseOk = false;
+    bool freadOk = false;
+    bool fwriteOk = false;
+    bool fseekOk = false;
+    bool ftellOk = false;
+    bool feofOk = false;
+    bool ferrorOk = false;
+
+    // printf, puts e putchar escrevem somente mensagens curtas no stdout.
+    printfOk = pesucrt::ucrt_printf("%s", "UCRT-STDIO") == 10;
+    putsOk = pesucrt::ucrt_puts("PES 2019 NATIVE - teste puts") >= 0;
+    putcharOk = pesucrt::ucrt_putchar('\n') == '\n';
+
+    // sprintf: o buffer de destino tem capacidade suficiente.
+    {
+        char buffer[64] = {};
+        const int written = pesucrt::ucrt_sprintf(
+                buffer, "%s %d", "PES", 2019);
+        sprintfOk = written == 8 &&
+                    std::strcmp(buffer, "PES 2019") == 0;
+    }
+
+    // snprintf: verifica retorno e truncamento com terminador nulo.
+    {
+        char buffer[8] = {};
+        const int required = pesucrt::ucrt_snprintf(
+                buffer, sizeof(buffer), "%s", "PES 2019 Native");
+
+        snprintfOk = required == 15 &&
+                     std::strcmp(buffer, "PES 201") == 0 &&
+                     buffer[sizeof(buffer) - 1] == '\0';
+    }
+
+    // Cria um nome exclusivo dentro do cache privado do aplicativo.
+    // O arquivo temporario e removido ao final do teste.
+    std::string temporaryPath;
+    int temporaryFd = -1;
+
+    if (!cacheDirectory.empty()) {
+        temporaryPath = cacheDirectory;
+        if (temporaryPath.back() != '/') temporaryPath.push_back('/');
+        temporaryPath += "pes_ucrt_stdio_XXXXXX";
+
+        temporaryFd = ::mkstemp(temporaryPath.data());
+    }
+
+    FILE* file = nullptr;
+
+    if (temporaryFd >= 0) {
+        ::close(temporaryFd);
+
+        // mkstemp criou o nome exclusivo; fopen testa a abertura CRT.
+        file = pesucrt::ucrt_fopen(temporaryPath.c_str(), "w+b");
+        fopenOk = file != nullptr;
+    }
+
+    const char payload[] = "PES 2019 NATIVE";
+    constexpr size_t payloadSize = sizeof(payload) - 1;
+
+    if (file != nullptr) {
+        const size_t written = pesucrt::ucrt_fwrite(
+                payload, 1, payloadSize, file);
+
+        fwriteOk = written == payloadSize &&
+                   std::fflush(file) == 0;
+
+        const long positionAfterWrite = pesucrt::ucrt_ftell(file);
+        ftellOk = positionAfterWrite ==
+                  static_cast<long>(payloadSize);
+
+        fseekOk = pesucrt::ucrt_fseek(file, 0, SEEK_SET) == 0;
+
+        char readBuffer[sizeof(payload)] = {};
+        const size_t read = pesucrt::ucrt_fread(
+                readBuffer, 1, payloadSize, file);
+
+        freadOk = read == payloadSize &&
+                  std::memcmp(readBuffer, payload, payloadSize) == 0;
+
+        // feof so deve ficar verdadeiro depois de uma leitura alem do EOF.
+        const bool eofBeforeExtraRead =
+                pesucrt::ucrt_feof(file) == 0;
+
+        char extraByte = '\0';
+        const size_t extraRead = pesucrt::ucrt_fread(
+                &extraByte, 1, 1, file);
+
+        feofOk = eofBeforeExtraRead &&
+                 extraRead == 0 &&
+                 pesucrt::ucrt_feof(file) != 0;
+
+        // Verifica o estado sem erro e a limpeza explicita da flag.
+        ferrorOk = pesucrt::ucrt_ferror(file) == 0;
+        pesucrt::ucrt_clearerr(file);
+        ferrorOk = ferrorOk && pesucrt::ucrt_ferror(file) == 0;
+
+        fcloseOk = pesucrt::ucrt_fclose(file) == 0;
+        file = nullptr;
+    }
+
+    if (file != nullptr) {
+        pesucrt::ucrt_fclose(file);
+    }
+
+    if (!temporaryPath.empty()) {
+        std::remove(temporaryPath.c_str());
+    }
+
+    const bool approved =
+            printfOk && sprintfOk && snprintfOk &&
+            putsOk && putcharOk && fopenOk && fcloseOk &&
+            freadOk && fwriteOk && fseekOk && ftellOk &&
+            feofOk && ferrorOk;
+
+    auto status = [](bool ok) -> const char* {
+        return ok ? "OK" : "FALHOU";
+    };
+
+    std::ostringstream report;
+
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES DE ENTRADA E SAIDA UCRT\n"
+        << "========================================\n"
+        << "printf: " << status(printfOk) << "\n"
+        << "sprintf: " << status(sprintfOk) << "\n"
+        << "snprintf: " << status(snprintfOk) << "\n"
+        << "puts: " << status(putsOk) << "\n"
+        << "putchar: " << status(putcharOk) << "\n"
+        << "fopen: " << status(fopenOk) << "\n"
+        << "fclose: " << status(fcloseOk) << "\n"
+        << "fread: " << status(freadOk) << "\n"
+        << "fwrite: " << status(fwriteOk) << "\n"
+        << "fseek: " << status(fseekOk) << "\n"
+        << "ftell: " << status(ftellOk) << "\n"
+        << "feof: " << status(feofOk) << "\n"
+        << "ferror: " << status(ferrorOk) << "\n\n"
+        << "Funcoes verificadas: 13\n"
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO") << "\n"
+        << "Escopo: wrappers locais sobre a libc do Android\n"
+        << "Arquivo de teste: cache privado do aplicativo\n"
+        << "Arquivo temporario removido: "
+        << (!temporaryPath.empty() ? "SIM" : "NAO") << "\n"
+        << "IAT do executavel: NAO ALTERADA\n"
+        << "UCRT do Windows: NAO SUBSTITUIDA\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: RELATORIO DAS FUNCOES DE ENTRADA E SAIDA UCRT
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtStdioFunctionsReport(
+        JNIEnv* env, jobject, jstring cacheDirectory) {
+
+    if (cacheDirectory == nullptr) {
+        return env->NewStringUTF(
+                "ERRO: diretorio de cache nao informado.");
+    }
+
+    const char* directoryChars =
+            env->GetStringUTFChars(cacheDirectory, nullptr);
+
+    if (directoryChars == nullptr) return nullptr;
+
+    std::string directory(directoryChars);
+    env->ReleaseStringUTFChars(cacheDirectory, directoryChars);
+
+    try {
+        const std::string report =
+                runUcrtStdioFunctionsTest(directory);
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes stdio UCRT.");
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste stdio UCRT.");
     }
 }
 
