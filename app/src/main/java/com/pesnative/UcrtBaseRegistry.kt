@@ -44,13 +44,16 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // 16 FUNÇÕES DE STRINGS VALIDADAS
+    // 21 FUNÇÕES DE STRINGS VALIDADAS
     //
     // Teste nativo: RESULTADO APROVADO
-    // Escopo: implementações locais ASCII.
+    // Escopo: implementações locais de strings ASCII.
+    //
+    // Não representa substituição da UCRT do Windows.
     // ==================================================
 
     private val testedStringFunctions = listOf(
+        // Funções originais
         "strlen",
         "strcmp",
         "strcpy",
@@ -60,6 +63,7 @@ object UcrtBaseRegistry {
         "strstr",
         "_stricmp",
 
+        // Funções adicionais
         "strncmp",
         "strnlen",
         "strrchr",
@@ -67,7 +71,14 @@ object UcrtBaseRegistry {
         "strcspn",
         "strpbrk",
         "_strnicmp",
-        "strtok"
+        "strtok",
+
+        // Últimas cinco funções aprovadas
+        "_strlwr",
+        "_strupr",
+        "_strrev",
+        "_strset",
+        "_strnset"
     )
 
     // ==================================================
@@ -383,7 +394,7 @@ object UcrtBaseRegistry {
     }
 
     // ==================================================
-    // REGISTRO DAS 16 FUNÇÕES DE STRINGS IMPLEMENTADAS
+    // REGISTRO DAS 21 FUNÇÕES DE STRINGS IMPLEMENTADAS
     //
     // Chamado após aprovação do teste nativo.
     //
