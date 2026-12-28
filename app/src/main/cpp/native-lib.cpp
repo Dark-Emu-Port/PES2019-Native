@@ -20,6 +20,8 @@
 #include <sstream>
 #include <fstream>
 #include <cstdio>
+#include <cmath>
+#include <limits>
 #include <cstdarg>
 #include <unistd.h>
 
@@ -2569,7 +2571,211 @@ static void ucrt_clearerr(FILE* file) {
     if (file != nullptr) std::clearerr(file);
 }
 
+// ==================================================
+// IMPLEMENTACOES LOCAIS DE FUNCOES MATEMATICAS UCRT
+// ==================================================
+
+// Wrappers sobre a biblioteca matematica C/C++ do Android.
+// Nao substituem a UCRT do Windows nem alteram a IAT.
+
+static int ucrt_abs(int value) {
+    return std::abs(value);
+}
+
+static long ucrt_labs(long value) {
+    return std::labs(value);
+}
+
+static long long ucrt_llabs(long long value) {
+    return std::llabs(value);
+}
+
+static double ucrt_sqrt(double value) {
+    return std::sqrt(value);
+}
+
+static double ucrt_pow(double base, double exponent) {
+    return std::pow(base, exponent);
+}
+
+static double ucrt_ceil(double value) {
+    return std::ceil(value);
+}
+
+static double ucrt_floor(double value) {
+    return std::floor(value);
+}
+
+static double ucrt_round(double value) {
+    return std::round(value);
+}
+
+static double ucrt_trunc(double value) {
+    return std::trunc(value);
+}
+
+static double ucrt_sin(double value) {
+    return std::sin(value);
+}
+
+static double ucrt_cos(double value) {
+    return std::cos(value);
+}
+
+static double ucrt_tan(double value) {
+    return std::tan(value);
+}
+
+static double ucrt_asin(double value) {
+    return std::asin(value);
+}
+
+static double ucrt_acos(double value) {
+    return std::acos(value);
+}
+
+static double ucrt_atan(double value) {
+    return std::atan(value);
+}
+
+static double ucrt_atan2(double y, double x) {
+    return std::atan2(y, x);
+}
+
+static double ucrt_log(double value) {
+    return std::log(value);
+}
+
+static double ucrt_log10(double value) {
+    return std::log10(value);
+}
+
+static double ucrt_exp(double value) {
+    return std::exp(value);
+}
+
+static double ucrt_fmod(double value, double divisor) {
+    return std::fmod(value, divisor);
+}
+
 } // namespace pesucrt
+
+// ==================================================
+// TESTE ISOLADO DAS FUNCOES MATEMATICAS UCRT
+// ==================================================
+
+namespace {
+
+static std::string runUcrtMathFunctionsTest() {
+    constexpr double PI = 3.14159265358979323846;
+    constexpr double EPSILON = 1e-9;
+
+    auto near = [=](double actual, double expected) {
+        return std::isfinite(actual) &&
+               std::fabs(actual - expected) <= EPSILON;
+    };
+
+    const bool absOk = pesucrt::ucrt_abs(-42) == 42;
+    const bool labsOk = pesucrt::ucrt_labs(-42000L) == 42000L;
+    const bool llabsOk =
+            pesucrt::ucrt_llabs(-42000000000LL) == 42000000000LL;
+    const bool sqrtOk = near(pesucrt::ucrt_sqrt(81.0), 9.0);
+    const bool powOk = near(pesucrt::ucrt_pow(2.0, 10.0), 1024.0);
+    const bool ceilOk = near(pesucrt::ucrt_ceil(2.2), 3.0);
+    const bool floorOk = near(pesucrt::ucrt_floor(2.8), 2.0);
+    const bool roundOk =
+            near(pesucrt::ucrt_round(2.6), 3.0) &&
+            near(pesucrt::ucrt_round(-2.6), -3.0);
+    const bool truncOk =
+            near(pesucrt::ucrt_trunc(2.8), 2.0) &&
+            near(pesucrt::ucrt_trunc(-2.8), -2.0);
+    const bool sinOk = near(pesucrt::ucrt_sin(PI / 2.0), 1.0);
+    const bool cosOk = near(pesucrt::ucrt_cos(0.0), 1.0);
+    const bool tanOk = near(pesucrt::ucrt_tan(PI / 4.0), 1.0);
+    const bool asinOk = near(pesucrt::ucrt_asin(1.0), PI / 2.0);
+    const bool acosOk = near(pesucrt::ucrt_acos(1.0), 0.0);
+    const bool atanOk = near(pesucrt::ucrt_atan(1.0), PI / 4.0);
+    const bool atan2Ok = near(pesucrt::ucrt_atan2(1.0, 1.0), PI / 4.0);
+    const bool logOk = near(pesucrt::ucrt_log(std::exp(1.0)), 1.0);
+    const bool log10Ok = near(pesucrt::ucrt_log10(1000.0), 3.0);
+    const bool expOk = near(pesucrt::ucrt_exp(1.0), std::exp(1.0));
+    const bool fmodOk = near(pesucrt::ucrt_fmod(17.0, 5.0), 2.0);
+
+    const bool results[] = {
+        absOk, labsOk, llabsOk, sqrtOk, powOk,
+        ceilOk, floorOk, roundOk, truncOk, sinOk,
+        cosOk, tanOk, asinOk, acosOk, atanOk,
+        atan2Ok, logOk, log10Ok, expOk, fmodOk
+    };
+
+    int passed = 0;
+    for (bool result : results) {
+        if (result) ++passed;
+    }
+
+    const bool approved = passed == 20;
+    auto status = [](bool ok) -> const char* {
+        return ok ? "OK" : "FALHOU";
+    };
+
+    std::ostringstream report;
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES MATEMATICAS UCRT\n"
+        << "========================================\n"
+        << "abs: " << status(absOk) << "\n"
+        << "labs: " << status(labsOk) << "\n"
+        << "llabs: " << status(llabsOk) << "\n"
+        << "sqrt: " << status(sqrtOk) << "\n"
+        << "pow: " << status(powOk) << "\n"
+        << "ceil: " << status(ceilOk) << "\n"
+        << "floor: " << status(floorOk) << "\n"
+        << "round: " << status(roundOk) << "\n"
+        << "trunc: " << status(truncOk) << "\n"
+        << "sin: " << status(sinOk) << "\n"
+        << "cos: " << status(cosOk) << "\n"
+        << "tan: " << status(tanOk) << "\n"
+        << "asin: " << status(asinOk) << "\n"
+        << "acos: " << status(acosOk) << "\n"
+        << "atan: " << status(atanOk) << "\n"
+        << "atan2: " << status(atan2Ok) << "\n"
+        << "log: " << status(logOk) << "\n"
+        << "log10: " << status(log10Ok) << "\n"
+        << "exp: " << status(expOk) << "\n"
+        << "fmod: " << status(fmodOk) << "\n\n"
+        << "Funcoes verificadas: 20\n"
+        << "Funcoes aprovadas: " << passed << "\n"
+        << "RESULTADO: "
+        << (approved ? "APROVADO" : "REPROVADO") << "\n"
+        << "Escopo: wrappers locais sobre a biblioteca matematica "
+           "do Android\n"
+        << "IAT do executavel: NAO ALTERADA\n"
+        << "UCRT do Windows: NAO SUBSTITUIDA\n"
+        << "Execucao do jogo: NAO\n";
+
+    return report.str();
+}
+
+} // namespace
+
+// ==================================================
+// JNI: RELATORIO DAS FUNCOES MATEMATICAS UCRT
+// ==================================================
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtMathFunctionsReport(
+        JNIEnv* env, jobject) {
+    try {
+        const std::string report = runUcrtMathFunctionsTest();
+        return env->NewStringUTF(report.c_str());
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes matematicas UCRT.");
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste matematico UCRT.");
+    }
+}
 
 // ==================================================
 // TESTE ISOLADO DAS FUNCOES DE ENTRADA E SAIDA UCRT
