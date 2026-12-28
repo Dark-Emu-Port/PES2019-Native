@@ -305,6 +305,10 @@ class MainActivity : Activity() {
             testUcrtCtypeFunctions()
         }
 
+        button("Testar funções WCTYPE UCRT") {
+            testUcrtWctypeFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6161,6 +6165,57 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES WCTYPE UCRT
+    // ==========================================
+
+    private fun testUcrtWctypeFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções WCTYPE UCRT",
+            "Validando iswalpha, iswdigit, iswalnum, iswlower, iswupper, " +
+                "iswspace, iswpunct, iswxdigit, iswprint, iswgraph, " +
+                "iswcntrl, towlower e towupper, incluindo a segurança WEOF."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtWctypeFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES WCTYPE UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES WCTYPE UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções WCTYPE UCRT aprovadas"
+                    } else {
+                        "Resultado do teste WCTYPE UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6181,6 +6236,8 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedTimeFunctions()
         val testedCtypeFunctions =
             UcrtBaseRegistry.testedCtypeFunctions()
+        val testedWctypeFunctions =
+            UcrtBaseRegistry.testedWctypeFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6207,6 +6264,11 @@ class MainActivity : Activity() {
                 UcrtFunctionStatus.IMPLEMENTED
         }
 
+        val implementedWctypeCount = testedWctypeFunctions.count { name ->
+            UcrtBaseRegistry.find(name)?.status ==
+                UcrtFunctionStatus.IMPLEMENTED
+        }
+
         val pendingStringCount =
             testedStringFunctions.size - implementedStringCount
         val pendingStdioCount =
@@ -6217,6 +6279,8 @@ class MainActivity : Activity() {
             testedTimeFunctions.size - implementedTimeCount
         val pendingCtypeCount =
             testedCtypeFunctions.size - implementedCtypeCount
+        val pendingWctypeCount =
+            testedWctypeFunctions.size - implementedWctypeCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6306,6 +6370,22 @@ class MainActivity : Activity() {
             }
 
             appendLine()
+            appendLine("FUNCOES WCTYPE (CLASSIFICACAO E CONVERSAO WIDE)")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedWctypeFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedWctypeCount")
+            appendLine("PENDENTES: $pendingWctypeCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - WCTYPE")
+            appendLine("----------------------------------------")
+
+            testedWctypeFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
             appendLine("ESTATISTICAS GERAIS DO REGISTRO")
             appendLine("----------------------------------------")
             appendLine("Total de registros: ${statistics["total"] ?: 0}")
@@ -6335,11 +6415,15 @@ class MainActivity : Activity() {
                 "RESULTADO CTYPE: " +
                     if (pendingCtypeCount == 0) "APROVADO" else "PENDENTE"
             )
+            appendLine(
+                "RESULTADO WCTYPE: " +
+                    if (pendingWctypeCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
-            appendLine("As funcoes de entrada e saida, matematicas, data/hora e CTYPE")
+            appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE e WCTYPE")
             appendLine("so sao marcadas apos a aprovacao dos respectivos testes nativos.")
         }
 
