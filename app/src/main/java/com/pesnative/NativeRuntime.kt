@@ -72,6 +72,10 @@ object NativeRuntime {
 
     private external fun nativeUcrtStringFunctionsReport(): String
 
+    private external fun nativeUcrtStdioFunctionsReport(
+        cacheDirectory: String
+    ): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -391,8 +395,7 @@ object NativeRuntime {
     // ==================================================
     // TESTE DAS FUNÇÕES DE STRINGS UCRT
     //
-    // strlen, strcmp, strcpy, strncpy,
-    // strcat, strchr, strstr e _stricmp.
+    // 21 funções de strings ASCII.
     //
     // O registro é atualizado somente se
     // o teste nativo for aprovado.
@@ -423,6 +426,45 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             "Falha no teste das funções de strings UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT
+    //
+    // printf, sprintf, snprintf, puts, putchar,
+    // fopen, fclose, fread, fwrite, fseek,
+    // ftell, feof e ferror.
+    //
+    // Utiliza o diretório de cache privado do aplicativo.
+    // Não modifica a IAT nem executa o jogo.
+    // ==================================================
+
+    fun testUcrtStdioFunctions(
+        cacheDirectory: String
+    ): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        if (cacheDirectory.isBlank()) {
+            return "Diretório de cache inválido."
+        }
+
+        return try {
+
+            nativeUcrtStdioFunctionsReport(cacheDirectory)
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste de entrada e saída UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções de entrada e saída UCRT: ${e.message}"
         }
     }
 
