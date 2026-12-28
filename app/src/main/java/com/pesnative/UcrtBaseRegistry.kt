@@ -102,6 +102,38 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // 20 FUNÇÕES MATEMÁTICAS VALIDADAS
+    //
+    // Escopo: wrappers locais sobre a biblioteca
+    // matemática do Android.
+    //
+    // Não representam substituição da UCRT do Windows.
+    // ==================================================
+
+    private val testedMathFunctions = listOf(
+        "abs",
+        "labs",
+        "llabs",
+        "sqrt",
+        "pow",
+        "ceil",
+        "floor",
+        "round",
+        "trunc",
+        "sin",
+        "cos",
+        "tan",
+        "asin",
+        "acos",
+        "atan",
+        "atan2",
+        "log",
+        "log10",
+        "exp",
+        "fmod"
+    )
+
+    // ==================================================
     // ENTRADA E SAÍDA
     // ==================================================
 
@@ -501,6 +533,50 @@ object UcrtBaseRegistry {
 
     fun testedStdioFunctions(): List<String> =
         testedStdioFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 20 FUNÇÕES MATEMÁTICAS IMPLEMENTADAS
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markMathFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedMathFunctions) {
+
+            val function = identify(name) ?: continue
+
+            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES MATEMÁTICAS TESTADAS
+    // ==================================================
+
+    fun testedMathFunctionsCount(): Int =
+        testedMathFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES MATEMÁTICAS TESTADAS
+    // ==================================================
+
+    fun testedMathFunctions(): List<String> =
+        testedMathFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
