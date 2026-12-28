@@ -80,6 +80,8 @@ object NativeRuntime {
 
     private external fun nativeUcrtTimeFunctionsReport(): String
 
+    private external fun nativeUcrtCtypeFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -548,6 +550,44 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             "Falha no teste das funções de data e hora UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES CTYPE UCRT
+    //
+    // 13 funções de classificação e conversão
+    // de caracteres, mais um teste de segurança.
+    //
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
+    // ==================================================
+
+    fun testUcrtCtypeFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtCtypeFunctionsReport()
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markCtypeFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste CTYPE UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções CTYPE UCRT: ${e.message}"
         }
     }
 
