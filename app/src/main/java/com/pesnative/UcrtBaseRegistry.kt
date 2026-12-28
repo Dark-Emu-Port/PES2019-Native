@@ -135,8 +135,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 13 FUNÇÕES CTYPE VALIDADAS
-    //
-    // Classificação e conversão de caracteres.
     // ==================================================
 
     private val testedCtypeFunctions = listOf(
@@ -153,6 +151,30 @@ object UcrtBaseRegistry {
         "iscntrl",
         "tolower",
         "toupper"
+    )
+
+    // ==================================================
+    // 13 FUNÇÕES WCTYPE PLANEJADAS PARA TESTE
+    //
+    // Classificação e conversão de caracteres wide.
+    // Só serão marcadas como implementadas após
+    // aprovação do teste nativo correspondente.
+    // ==================================================
+
+    private val testedWctypeFunctions = listOf(
+        "iswalpha",
+        "iswdigit",
+        "iswalnum",
+        "iswlower",
+        "iswupper",
+        "iswspace",
+        "iswpunct",
+        "iswxdigit",
+        "iswprint",
+        "iswgraph",
+        "iswcntrl",
+        "towlower",
+        "towupper"
     )
 
     // ==================================================
@@ -257,6 +279,9 @@ object UcrtBaseRegistry {
             n in testedCtypeFunctions ->
                 "Caracteres"
 
+            n in testedWctypeFunctions ->
+                "Caracteres wide"
+
             n in timeFunctions -> "Tempo"
 
             n in mathFunctions -> "Matemática"
@@ -313,6 +338,7 @@ object UcrtBaseRegistry {
 
             category == "Matemática" ||
                 category == "Caracteres" ||
+                category == "Caracteres wide" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -610,8 +636,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // REGISTRO DAS 13 FUNÇÕES CTYPE IMPLEMENTADAS
-    //
-    // Chamado somente após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -638,19 +662,56 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES CTYPE TESTADAS
-    // ==================================================
-
     fun testedCtypeFunctionsCount(): Int =
         testedCtypeFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES CTYPE TESTADAS
-    // ==================================================
-
     fun testedCtypeFunctions(): List<String> =
         testedCtypeFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 13 FUNÇÕES WCTYPE
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markWctypeFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedWctypeFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES WCTYPE TESTADAS
+    // ==================================================
+
+    fun testedWctypeFunctionsCount(): Int =
+        testedWctypeFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES WCTYPE TESTADAS
+    // ==================================================
+
+    fun testedWctypeFunctions(): List<String> =
+        testedWctypeFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
