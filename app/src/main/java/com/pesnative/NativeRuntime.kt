@@ -78,6 +78,8 @@ object NativeRuntime {
 
     private external fun nativeUcrtMathFunctionsReport(): String
 
+    private external fun nativeUcrtTimeFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -509,6 +511,43 @@ object NativeRuntime {
         } catch (e: Exception) {
 
             "Falha no teste das funções matemáticas UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES DE DATA E HORA UCRT
+    //
+    // 9 funções de data e hora.
+    //
+    // O registro é atualizado somente se
+    // o teste nativo for aprovado.
+    // ==================================================
+
+    fun testUcrtTimeFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report = nativeUcrtTimeFunctionsReport()
+
+            if (report.contains("RESULTADO: APROVADO")) {
+                UcrtBaseRegistry.markTimeFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+
+            "Função JNI do teste de data e hora UCRT indisponível: ${e.message}"
+
+        } catch (e: Exception) {
+
+            "Falha no teste das funções de data e hora UCRT: ${e.message}"
         }
     }
 
