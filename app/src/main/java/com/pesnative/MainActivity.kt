@@ -297,6 +297,10 @@ class MainActivity : Activity() {
             testUcrtMathFunctions()
         }
 
+        button("Testar funções de Data e Hora UCRT") {
+            testUcrtTimeFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6052,6 +6056,56 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES DE DATA E HORA UCRT
+    // ==========================================
+
+    private fun testUcrtTimeFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções de Data e Hora UCRT",
+            "Validando time, clock, difftime, mktime, localtime, " +
+                "gmtime, asctime, ctime e strftime."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtTimeFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNÇÕES DE DATA E HORA UCRT\\n" +
+                    "========================================\\n\\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNÇÕES DE DATA E HORA UCRT\\n" +
+                    "========================================\\n\\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções de Data e Hora UCRT aprovadas"
+                    } else {
+                        "Resultado do teste de Data e Hora UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6068,6 +6122,8 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedStdioFunctions()
         val testedMathFunctions =
             UcrtBaseRegistry.testedMathFunctions()
+        val testedTimeFunctions =
+            UcrtBaseRegistry.testedTimeFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6084,12 +6140,19 @@ class MainActivity : Activity() {
                 UcrtFunctionStatus.IMPLEMENTED
         }
 
+        val implementedTimeCount = testedTimeFunctions.count { name ->
+            UcrtBaseRegistry.find(name)?.status ==
+                UcrtFunctionStatus.IMPLEMENTED
+        }
+
         val pendingStringCount =
             testedStringFunctions.size - implementedStringCount
         val pendingStdioCount =
             testedStdioFunctions.size - implementedStdioCount
         val pendingMathCount =
             testedMathFunctions.size - implementedMathCount
+        val pendingTimeCount =
+            testedTimeFunctions.size - implementedTimeCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6147,6 +6210,22 @@ class MainActivity : Activity() {
             }
 
             appendLine()
+            appendLine("FUNCOES DE DATA E HORA")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedTimeFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedTimeCount")
+            appendLine("PENDENTES: $pendingTimeCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - DATA E HORA")
+            appendLine("----------------------------------------")
+
+            testedTimeFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
             appendLine("ESTATISTICAS GERAIS DO REGISTRO")
             appendLine("----------------------------------------")
             appendLine("Total de registros: ${statistics["total"] ?: 0}")
@@ -6168,12 +6247,16 @@ class MainActivity : Activity() {
                 "RESULTADO MATEMATICA: " +
                     if (pendingMathCount == 0) "APROVADO" else "PENDENTE"
             )
+            appendLine(
+                "RESULTADO DATA E HORA: " +
+                    if (pendingTimeCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
-            appendLine("As funcoes de entrada e saida e matematicas so sao")
-            appendLine("marcadas apos a aprovacao dos respectivos testes nativos.")
+            appendLine("As funcoes de entrada e saida, matematicas e data/hora")
+            appendLine("so sao marcadas apos a aprovacao dos respectivos testes nativos.")
         }
 
         showReport(
