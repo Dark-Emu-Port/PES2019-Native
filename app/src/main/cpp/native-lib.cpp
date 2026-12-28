@@ -2364,7 +2364,7 @@ static std::string runUcrtStringFunctionsTest() {
 
         strsetOk =
                 result == text &&
-                std::strcmp(text, "XXXXXXX") == 0;
+                std::strcmp(text, "XXXXXXXX") == 0;
     }
 
     // _strnset
