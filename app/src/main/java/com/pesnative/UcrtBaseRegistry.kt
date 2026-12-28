@@ -39,7 +39,6 @@ object UcrtBaseRegistry {
     private val stringPrefixes = listOf(
         "str", "_str", "wcs", "_wcs",
         "wcsc", "mbs", "_mbs",
-        "tolower", "toupper", "is", "_is",
         "tow", "wct", "mbtow", "wctom"
     )
 
@@ -120,11 +119,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 9 FUNÇÕES DE DATA E HORA VALIDADAS
-    //
-    // Escopo: wrappers locais sobre a biblioteca
-    // de tempo do Android.
-    //
-    // Não representam substituição da UCRT do Windows.
     // ==================================================
 
     private val testedTimeFunctions = listOf(
@@ -137,6 +131,28 @@ object UcrtBaseRegistry {
         "asctime",
         "ctime",
         "strftime"
+    )
+
+    // ==================================================
+    // 13 FUNÇÕES CTYPE VALIDADAS
+    //
+    // Classificação e conversão de caracteres.
+    // ==================================================
+
+    private val testedCtypeFunctions = listOf(
+        "isalpha",
+        "isdigit",
+        "isalnum",
+        "islower",
+        "isupper",
+        "isspace",
+        "ispunct",
+        "isxdigit",
+        "isprint",
+        "isgraph",
+        "iscntrl",
+        "tolower",
+        "toupper"
     )
 
     // ==================================================
@@ -238,6 +254,9 @@ object UcrtBaseRegistry {
         return when {
             n in memoryFunctions -> "Memória"
 
+            n in testedCtypeFunctions ->
+                "Caracteres"
+
             n in timeFunctions -> "Tempo"
 
             n in mathFunctions -> "Matemática"
@@ -293,6 +312,7 @@ object UcrtBaseRegistry {
                 UcrtFunctionPriority.HIGH
 
             category == "Matemática" ||
+                category == "Caracteres" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -555,9 +575,7 @@ object UcrtBaseRegistry {
         testedMathFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 9 FUNÇÕES DE DATA E HORA IMPLEMENTADAS
-    //
-    // Chamado somente após aprovação do teste nativo.
+    // REGISTRO DAS 9 FUNÇÕES DE DATA E HORA
     // ==================================================
 
     @Synchronized
@@ -584,19 +602,55 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES DE DATA E HORA TESTADAS
-    // ==================================================
-
     fun testedTimeFunctionsCount(): Int =
         testedTimeFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES DE DATA E HORA TESTADAS
-    // ==================================================
-
     fun testedTimeFunctions(): List<String> =
         testedTimeFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 13 FUNÇÕES CTYPE IMPLEMENTADAS
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markCtypeFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedCtypeFunctions) {
+
+            val function = identify(name) ?: continue
+
+            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES CTYPE TESTADAS
+    // ==================================================
+
+    fun testedCtypeFunctionsCount(): Int =
+        testedCtypeFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES CTYPE TESTADAS
+    // ==================================================
+
+    fun testedCtypeFunctions(): List<String> =
+        testedCtypeFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
