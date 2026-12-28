@@ -53,7 +53,6 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private val testedStringFunctions = listOf(
-        // Funções originais
         "strlen",
         "strcmp",
         "strcpy",
@@ -62,8 +61,6 @@ object UcrtBaseRegistry {
         "strchr",
         "strstr",
         "_stricmp",
-
-        // Funções adicionais
         "strncmp",
         "strnlen",
         "strrchr",
@@ -72,13 +69,36 @@ object UcrtBaseRegistry {
         "strpbrk",
         "_strnicmp",
         "strtok",
-
-        // Últimas cinco funções aprovadas
         "_strlwr",
         "_strupr",
         "_strrev",
         "_strset",
         "_strnset"
+    )
+
+    // ==================================================
+    // 13 FUNÇÕES DE ENTRADA E SAÍDA VALIDADAS
+    //
+    // Escopo: wrappers locais sobre a biblioteca
+    // C do Android.
+    //
+    // Não representam substituição da UCRT do Windows.
+    // ==================================================
+
+    private val testedStdioFunctions = listOf(
+        "printf",
+        "sprintf",
+        "snprintf",
+        "puts",
+        "putchar",
+        "fopen",
+        "fclose",
+        "fread",
+        "fwrite",
+        "fseek",
+        "ftell",
+        "feof",
+        "ferror"
     )
 
     // ==================================================
@@ -95,7 +115,8 @@ object UcrtBaseRegistry {
         "_snprintf", "_vprintf", "_vfprintf",
         "_vsnprintf", "scanf", "fscanf",
         "sscanf", "wscanf", "fwscanf",
-        "swscanf", "_stdio", "__stdio"
+        "swscanf", "puts", "putchar",
+        "_stdio", "__stdio"
     )
 
     // ==================================================
@@ -397,9 +418,6 @@ object UcrtBaseRegistry {
     // REGISTRO DAS 21 FUNÇÕES DE STRINGS IMPLEMENTADAS
     //
     // Chamado após aprovação do teste nativo.
-    //
-    // Não altera funções que não fazem parte
-    // da lista validada.
     // ==================================================
 
     @Synchronized
@@ -439,6 +457,50 @@ object UcrtBaseRegistry {
 
     fun testedStringFunctions(): List<String> =
         testedStringFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 13 FUNÇÕES DE ENTRADA E SAÍDA
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markStdioFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedStdioFunctions) {
+
+            val function = identify(name) ?: continue
+
+            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES DE ENTRADA E SAÍDA
+    // ==================================================
+
+    fun testedStdioFunctionsCount(): Int =
+        testedStdioFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES DE ENTRADA E SAÍDA
+    // ==================================================
+
+    fun testedStdioFunctions(): List<String> =
+        testedStdioFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
