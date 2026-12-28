@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project("pesnative")
 
 # ==================================================
-# CONFIGURAÇÃO DO C++ 
+# CONFIGURAÇÃO DO C++
 # ==================================================
 
 set(CMAKE_CXX_STANDARD 17)
@@ -18,35 +18,48 @@ add_library(
     pesnative
     SHARED
 
-    # Runtime principal
+    # ==================================================
+    # RUNTIME PRINCIPAL E JNI
+    # ==================================================
+
     native-lib.cpp
 
     # ==================================================
-    # TESTES UCRT
+    # TRADUTOR ARM64
     # ==================================================
 
-    # Memória
-    native-lib-ucrt-memory.cpp
+    Arm64Translator.cpp
+    TranslatorTest.cpp
 
-    # Strings
-    native-lib-ucrt-strings.cpp
+    # ==================================================
+    # CARREGADOR PE
+    # ==================================================
 
-    # Entrada e saída
-    native-lib-ucrt-stdio.cpp
+    PeLoader.cpp
+    PeSession.cpp
 
-    # Matemática
-    native-lib-ucrt-math.cpp
+    # ==================================================
+    # COMPATIBILIDADE DE MEMÓRIA WINDOWS
+    # ==================================================
 
-    # Data e hora
-    native-lib-ucrt-time.cpp
+    WindowsMemoryCompat.cpp
 
-    # Classificação de caracteres
+    # ==================================================
+    # TESTES UCRT - CTYPE
+    # ==================================================
+
     native-lib-ucrt-ctype.cpp
 
-    # Classificação de caracteres wide
+    # ==================================================
+    # TESTES UCRT - WCTYPE
+    # ==================================================
+
     native-lib-ucrt-wctype.cpp
 
-    # Manipulação de strings wide
+    # ==================================================
+    # TESTES UCRT - WCHAR
+    # ==================================================
+
     native-lib-ucrt-wchar.cpp
 )
 
