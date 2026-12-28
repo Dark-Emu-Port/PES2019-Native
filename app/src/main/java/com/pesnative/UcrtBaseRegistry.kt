@@ -154,11 +154,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // 13 FUNÇÕES WCTYPE PLANEJADAS PARA TESTE
-    //
-    // Classificação e conversão de caracteres wide.
-    // Só serão marcadas como implementadas após
-    // aprovação do teste nativo correspondente.
+    // 13 FUNÇÕES WCTYPE VALIDADAS
     // ==================================================
 
     private val testedWctypeFunctions = listOf(
@@ -175,6 +171,30 @@ object UcrtBaseRegistry {
         "iswcntrl",
         "towlower",
         "towupper"
+    )
+
+    // ==================================================
+    // 13 FUNÇÕES WCHAR
+    //
+    // Manipulação de strings wide.
+    // Só serão marcadas como implementadas após
+    // aprovação do teste nativo correspondente.
+    // ==================================================
+
+    private val testedWcharFunctions = listOf(
+        "wcslen",
+        "wcscmp",
+        "wcsncmp",
+        "wcscpy",
+        "wcsncpy",
+        "wcscat",
+        "wcsncat",
+        "wcschr",
+        "wcsrchr",
+        "wcsstr",
+        "wcspbrk",
+        "wcsspn",
+        "wcscspn"
     )
 
     // ==================================================
@@ -282,6 +302,9 @@ object UcrtBaseRegistry {
             n in testedWctypeFunctions ->
                 "Caracteres wide"
 
+            n in testedWcharFunctions ->
+                "Strings wide"
+
             n in timeFunctions -> "Tempo"
 
             n in mathFunctions -> "Matemática"
@@ -339,6 +362,7 @@ object UcrtBaseRegistry {
             category == "Matemática" ||
                 category == "Caracteres" ||
                 category == "Caracteres wide" ||
+                category == "Strings wide" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -699,19 +723,57 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES WCTYPE TESTADAS
-    // ==================================================
-
     fun testedWctypeFunctionsCount(): Int =
         testedWctypeFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES WCTYPE TESTADAS
-    // ==================================================
-
     fun testedWctypeFunctions(): List<String> =
         testedWctypeFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 13 FUNÇÕES WCHAR
+    //
+    // Chamado somente após aprovação do teste nativo.
+    // ==================================================
+
+    @Synchronized
+    fun markWcharFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedWcharFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES WCHAR TESTADAS
+    // ==================================================
+
+    fun testedWcharFunctionsCount(): Int =
+        testedWcharFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES WCHAR TESTADAS
+    // ==================================================
+
+    fun testedWcharFunctions(): List<String> =
+        testedWcharFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
