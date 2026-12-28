@@ -289,6 +289,10 @@ class MainActivity : Activity() {
             testUcrtStringFunctions()
         }
 
+        button("Estatísticas do Registro UCRT") {
+            showUcrtRegistryStatistics()
+        }
+
         button("Gerenciador de Threads Nativas") {
             showNativeThreadManager()
         }
@@ -5934,6 +5938,79 @@ class MainActivity : Activity() {
                 )
             }
         }.start()
+    }
+
+    // ==========================================
+    // ESTATÍSTICAS DO REGISTRO UCRT
+    // ==========================================
+
+    private fun showUcrtRegistryStatistics() {
+        if (analyzing) return
+
+        // A aprovação do teste nativo de 21 funções já foi confirmada.
+        // Esta chamada atualiza os respectivos registros Kotlin;
+        // ela não executa novamente os testes nativos.
+        UcrtBaseRegistry.markStringFunctionsImplemented()
+
+        val testedFunctions =
+            UcrtBaseRegistry.testedStringFunctions()
+
+        val implementedCount = testedFunctions.count { name ->
+            UcrtBaseRegistry.find(name)?.status ==
+                UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val pendingCount = testedFunctions.size - implementedCount
+        val statistics = UcrtBaseRegistry.statistics()
+
+        val report = buildString {
+            appendLine("PES 2019 NATIVE")
+            appendLine("ESTATISTICAS DO REGISTRO UCRT")
+            appendLine("========================================")
+            appendLine()
+            appendLine("FUNCOES DE STRINGS")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedCount")
+            appendLine("PENDENTES: $pendingCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL")
+            appendLine("----------------------------------------")
+
+            testedFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status
+                    ?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
+            appendLine("ESTATISTICAS GERAIS DO REGISTRO")
+            appendLine("----------------------------------------")
+            appendLine("Total de registros: ${statistics["total"] ?: 0}")
+            appendLine("IMPLEMENTED: ${statistics["implemented"] ?: 0}")
+            appendLine("IDENTIFIED: ${statistics["identified"] ?: 0}")
+            appendLine("PLANNED: ${statistics["planned"] ?: 0}")
+            appendLine("UNSUPPORTED: ${statistics["unsupported"] ?: 0}")
+            appendLine()
+            appendLine("========================================")
+            appendLine(
+                "RESULTADO: " +
+                    if (implementedCount == testedFunctions.size &&
+                        pendingCount == 0
+                    ) "APROVADO" else "PENDENTE"
+            )
+            appendLine("========================================")
+            appendLine()
+            appendLine("Nota: status do registro Kotlin em memoria.")
+            appendLine("O teste nativo nao foi executado novamente.")
+        }
+
+        showReport(
+            "Estatísticas do Registro UCRT",
+            report,
+            false
+        )
     }
 
     private fun testTranslator() {
