@@ -1,41 +1,102 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project(pesnative LANGUAGES C CXX)
+project("pesnative")
+
+# ==================================================
+# CONFIGURAÇÃO DO C++ 
+# ==================================================
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(pesnative SHARED
+# ==================================================
+# BIBLIOTECA NATIVA PES 2019
+# ==================================================
+
+add_library(
+    pesnative
+    SHARED
+
+    # Runtime principal
     native-lib.cpp
 
-    # Carregador PE
-    PeLoader.cpp
-    PeSession.cpp
+    # ==================================================
+    # TESTES UCRT
+    # ==================================================
 
-    # Compatibilidade Windows
-    WindowsMemoryCompat.cpp
+    # Memória
+    native-lib-ucrt-memory.cpp
 
-    # Tradução x64 para ARM64
-    X64Decoder.cpp
-    Arm64Translator.cpp
-    TranslatorTest.cpp
+    # Strings
+    native-lib-ucrt-strings.cpp
 
-    # Compatibilidade UCRT
+    # Entrada e saída
+    native-lib-ucrt-stdio.cpp
+
+    # Matemática
+    native-lib-ucrt-math.cpp
+
+    # Data e hora
+    native-lib-ucrt-time.cpp
+
+    # Classificação de caracteres
     native-lib-ucrt-ctype.cpp
+
+    # Classificação de caracteres wide
     native-lib-ucrt-wctype.cpp
+
+    # Manipulação de strings wide
+    native-lib-ucrt-wchar.cpp
 )
 
-target_include_directories(pesnative PRIVATE
+# ==================================================
+# DIRETÓRIOS DE INCLUSÃO
+# ==================================================
+
+target_include_directories(
+    pesnative
+    PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_compile_features(pesnative PRIVATE cxx_std_17)
+# ==================================================
+# BIBLIOTECAS ANDROID
+# ==================================================
 
-find_library(log-lib log)
-find_library(android-lib android)
+find_library(
+    android-log-lib
+    log
+)
 
-target_link_libraries(pesnative PRIVATE
-    ${log-lib}
-    ${android-lib}
+# ==================================================
+# LINKAGEM
+# ==================================================
+
+target_link_libraries(
+    pesnative
+    ${android-log-lib}
+)
+
+# ==================================================
+# OPÇÕES DE COMPILAÇÃO
+# ==================================================
+
+target_compile_options(
+    pesnative
+    PRIVATE
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+)
+
+# ==================================================
+# DEFINIÇÕES
+# ==================================================
+
+target_compile_definitions(
+    pesnative
+    PRIVATE
+    PESNATIVE_ANDROID=1
+    PESNATIVE_UCRT_TESTS=1
 )
