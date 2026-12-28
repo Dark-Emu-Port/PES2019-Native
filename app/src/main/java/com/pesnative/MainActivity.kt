@@ -285,6 +285,10 @@ class MainActivity : Activity() {
             testUcrtMemoryFunctions()
         }
 
+        button("Testar funções de Strings UCRT") {
+            testUcrtStringFunctions()
+        }
+
         button("Gerenciador de Threads Nativas") {
             showNativeThreadManager()
         }
@@ -5873,6 +5877,58 @@ class MainActivity : Activity() {
                 showReport(
                     if (approved) "Funções de memória UCRT aprovadas"
                     else "Resultado do teste de memória UCRT",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES DE STRINGS UCRT
+    // ==========================================
+
+    private fun testUcrtStringFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções de Strings UCRT",
+            "Validando strlen, strcmp, strcpy, strncpy, " +
+                "strcat, strchr, strstr e _stricmp."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtStringFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE STRINGS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: " +
+                    "${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES DE STRINGS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: " +
+                    "${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("APROVADO", ignoreCase = true) &&
+                    !report.contains("REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções de Strings UCRT aprovadas"
+                    } else {
+                        "Resultado do teste de Strings UCRT"
+                    },
                     report,
                     false
                 )
