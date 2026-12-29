@@ -208,6 +208,22 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // 9 FUNÇÕES MULTIBYTE
+    // ==================================================
+
+    private val testedMultibyteFunctions = listOf(
+        "mbstowcs",
+        "wcstombs",
+        "mbsrtowcs",
+        "wcsrtombs",
+        "mbrtowc",
+        "wcrtomb",
+        "mbsinit",
+        "btowc",
+        "wctob"
+    )
+
+    // ==================================================
     // ENTRADA E SAÍDA
     // ==================================================
 
@@ -318,6 +334,9 @@ object UcrtBaseRegistry {
             n in testedWcharFunctions ->
                 "Strings wide"
 
+            n in testedMultibyteFunctions ->
+                "Conversão multibyte"
+
             n in timeFunctions -> "Tempo"
 
             n in mathFunctions -> "Matemática"
@@ -377,6 +396,7 @@ object UcrtBaseRegistry {
                 category == "Caracteres wide" ||
                 category == "Strings wide" ||
                 category == "Conversão numérica wide" ||
+                category == "Conversão multibyte" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -805,19 +825,55 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES DE CONVERSÃO WCHAR
-    // ==================================================
-
     fun testedWcharConvertFunctionsCount(): Int =
         testedWcharConvertFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES DE CONVERSÃO WCHAR
-    // ==================================================
-
     fun testedWcharConvertFunctions(): List<String> =
         testedWcharConvertFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 9 FUNÇÕES MULTIBYTE
+    // ==================================================
+
+    @Synchronized
+    fun markMultibyteFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedMultibyteFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES MULTIBYTE
+    // ==================================================
+
+    fun testedMultibyteFunctionsCount(): Int =
+        testedMultibyteFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES MULTIBYTE
+    // ==================================================
+
+    fun testedMultibyteFunctions(): List<String> =
+        testedMultibyteFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
