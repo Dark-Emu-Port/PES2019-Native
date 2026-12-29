@@ -51,7 +51,6 @@ object NativeRuntime {
     // ==================================================
 
     private external fun nativeGetInfo(): String
-
     private external fun nativeTestMemory(): Boolean
 
     // ==================================================
@@ -59,9 +58,7 @@ object NativeRuntime {
     // ==================================================
 
     private external fun nativeMemoryRuntimeReport(): String
-
     private external fun nativeMemoryLeakReport(): String
-
     private external fun nativeRuntimeStabilityReport(): String
 
     // ==================================================
@@ -69,7 +66,6 @@ object NativeRuntime {
     // ==================================================
 
     private external fun nativeUcrtMemoryFunctionsReport(): String
-
     private external fun nativeUcrtStringFunctionsReport(): String
 
     private external fun nativeUcrtStdioFunctionsReport(
@@ -77,29 +73,15 @@ object NativeRuntime {
     ): String
 
     private external fun nativeUcrtMathFunctionsReport(): String
-
     private external fun nativeUcrtTimeFunctionsReport(): String
-
     private external fun nativeUcrtCtypeFunctionsReport(): String
-
     private external fun nativeUcrtWctypeFunctionsReport(): String
 
-    // WCHAR UCRT
     private external fun nativeUcrtWcharFunctionsReport(): String
-
-    // WCHAR UCRT - conversão numérica
     private external fun nativeUcrtWcharConvertFunctionsReport(): String
-
-    // MULTIBYTE UCRT
     private external fun nativeUcrtMultibyteFunctionsReport(): String
-
-    // LOCALE UCRT
     private external fun nativeUcrtLocaleFunctionsReport(): String
-
-    // ENVIRONMENT UCRT
     private external fun nativeUcrtEnvironmentFunctionsReport(): String
-
-    // PROCESS UCRT
     private external fun nativeUcrtProcessFunctionsReport(): String
 
     // ==================================================
@@ -107,25 +89,16 @@ object NativeRuntime {
     // ==================================================
 
     private external fun nativeWindowsMemoryReport(): String
-
     private external fun nativeTranslatorReport(): String
 
     // ==================================================
     // JNI: GERENCIADOR DE MEMÓRIA
     // ==================================================
 
-    private external fun nativeAllocate(
-        requestedSize: Long
-    ): Long
-
-    private external fun nativeFree(
-        address: Long
-    ): Boolean
-
+    private external fun nativeAllocate(requestedSize: Long): Long
+    private external fun nativeFree(address: Long): Boolean
     private external fun nativeGetAllocatedBytes(): Long
-
     private external fun nativeGetAllocationCount(): Int
-
     private external fun nativeFreeAll(): Int
 
     private external fun nativeFillMemoryPattern(
@@ -145,79 +118,44 @@ object NativeRuntime {
     // ==================================================
 
     private external fun nativeCreateThread(): Int
-
-    private external fun nativeStopThread(
-        id: Int
-    ): Boolean
-
+    private external fun nativeStopThread(id: Int): Boolean
     private external fun nativeStopAllThreads(): Boolean
-
-    private external fun nativeIsThreadRunning(
-        id: Int
-    ): Boolean
-
-    private external fun nativeGetThreadIterations(
-        id: Int
-    ): Long
-
+    private external fun nativeIsThreadRunning(id: Int): Boolean
+    private external fun nativeGetThreadIterations(id: Int): Long
     private external fun nativeGetThreadCount(): Int
-
     private external fun nativeGetTotalThreadIterations(): Long
 
     // ==================================================
     // JNI: SOMA INDIVIDUAL
     // ==================================================
 
-    private external fun nativeRequestSumTask(
-        id: Int
-    ): Boolean
+    private external fun nativeRequestSumTask(id: Int): Boolean
 
     private external fun nativeRequestSumTaskWithLimit(
         id: Int,
         limit: Long
     ): Boolean
 
-    private external fun nativeGetSumTaskResult(
-        id: Int
-    ): Long
+    private external fun nativeGetSumTaskResult(id: Int): Long
 
     // ==================================================
     // JNI: FILA DE TAREFAS
     // ==================================================
 
-    private external fun nativeEnqueueSumTask(
-        limit: Long
-    ): Int
-
-    private external fun nativeGetTaskState(
-        id: Int
-    ): Int
-
-    private external fun nativeGetTaskResult(
-        id: Int
-    ): Long
-
+    private external fun nativeEnqueueSumTask(limit: Long): Int
+    private external fun nativeGetTaskState(id: Int): Int
+    private external fun nativeGetTaskResult(id: Int): Long
     private external fun nativeGetTaskCount(): Int
-
     private external fun nativeGetPendingTaskCount(): Int
-
     private external fun nativeClearFinishedTasks(): Int
 
     // ==================================================
     // JNI: PAUSA, RETOMADA E PROGRESSO
     // ==================================================
 
-    private external fun nativePauseTask(
-        id: Int
-    ): Boolean
-
-    private external fun nativeResumeTask(
-        id: Int
-    ): Boolean
-
-    private external fun nativeGetTaskProgress(
-        id: Int
-    ): Long
+    private external fun nativePauseTask(id: Int): Boolean
+    private external fun nativeResumeTask(id: Int): Boolean
+    private external fun nativeGetTaskProgress(id: Int): Long
 
     // ==================================================
     // INICIALIZAÇÃO
@@ -296,9 +234,7 @@ object NativeRuntime {
     // INFORMAÇÕES DO RUNTIME
     // ==================================================
 
-    fun getInfo(): RuntimeInfo {
-        return initialize()
-    }
+    fun getInfo(): RuntimeInfo = initialize()
 
     fun getNativeInfo(): String {
 
@@ -317,25 +253,17 @@ object NativeRuntime {
         }
     }
 
-    fun isLoaded(): Boolean {
-        return runtimeState == RuntimeState.LOADED
-    }
+    fun isLoaded(): Boolean =
+        runtimeState == RuntimeState.LOADED
 
-    fun getState(): RuntimeState {
-        return runtimeState
-    }
+    fun getState(): RuntimeState = runtimeState
 
-    fun getErrorMessage(): String {
-        return errorMessage
-    }
+    fun getErrorMessage(): String = errorMessage
 
-    fun getLibraryName(): String {
-        return LIBRARY_NAME
-    }
+    fun getLibraryName(): String = LIBRARY_NAME
 
-    fun getArchitecture(): String {
-        return System.getProperty("os.arch") ?: "desconhecida"
-    }
+    fun getArchitecture(): String =
+        System.getProperty("os.arch") ?: "desconhecida"
 
     @Synchronized
     fun resetStatus() {
@@ -451,9 +379,7 @@ object NativeRuntime {
     // TESTE DAS FUNÇÕES DE ENTRADA E SAÍDA UCRT
     // ==================================================
 
-    fun testUcrtStdioFunctions(
-        cacheDirectory: String
-    ): String {
+    fun testUcrtStdioFunctions(cacheDirectory: String): String {
 
         val runtime = initialize()
 
@@ -805,9 +731,17 @@ object NativeRuntime {
             val report =
                 nativeUcrtProcessFunctionsReport()
 
+            // Só registra _getpid quando o relatório
+            // confirma a aprovação da função testada.
+            //
+            // O teste nativo usa getpid() do Android Bionic
+            // como equivalência funcional. Isso não comprova
+            // substituição da Microsoft UCRT.
+
             val approved =
                 report.contains("RESULTADO: APROVADO") &&
-                !report.contains("RESULTADO: REPROVADO")
+                !report.contains("RESULTADO: REPROVADO") &&
+                report.contains("_getpid: OK")
 
             if (approved) {
                 UcrtBaseRegistry.markProcessFunctionsImplemented()
