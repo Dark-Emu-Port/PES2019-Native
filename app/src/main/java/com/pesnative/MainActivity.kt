@@ -317,6 +317,10 @@ class MainActivity : Activity() {
             testUcrtWcharConvertFunctions()
         }
 
+        button("Testar funções MULTIBYTE UCRT") {
+            testUcrtMultibyteFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6325,6 +6329,56 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES MULTIBYTE UCRT
+    // ==========================================
+
+    private fun testUcrtMultibyteFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções MULTIBYTE UCRT",
+            "Validando mbstowcs, wcstombs, mbsrtowcs, wcsrtombs, " +
+                "mbrtowc, wcrtomb, mbsinit, btowc e wctob."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtMultibyteFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES MULTIBYTE UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES MULTIBYTE UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções MULTIBYTE UCRT aprovadas"
+                    } else {
+                        "Resultado do teste MULTIBYTE UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6351,6 +6405,8 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedWcharFunctions()
         val testedWcharConvertFunctions =
             UcrtBaseRegistry.testedWcharConvertFunctions()
+        val testedMultibyteFunctions =
+            UcrtBaseRegistry.testedMultibyteFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6393,6 +6449,12 @@ class MainActivity : Activity() {
                     UcrtFunctionStatus.IMPLEMENTED
             }
 
+        val implementedMultibyteCount =
+            testedMultibyteFunctions.count { name ->
+                UcrtBaseRegistry.find(name)?.status ==
+                    UcrtFunctionStatus.IMPLEMENTED
+            }
+
         val pendingStringCount =
             testedStringFunctions.size - implementedStringCount
         val pendingStdioCount =
@@ -6409,6 +6471,8 @@ class MainActivity : Activity() {
             testedWcharFunctions.size - implementedWcharCount
         val pendingWcharConvertCount =
             testedWcharConvertFunctions.size - implementedWcharConvertCount
+        val pendingMultibyteCount =
+            testedMultibyteFunctions.size - implementedMultibyteCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6546,6 +6610,22 @@ class MainActivity : Activity() {
             }
 
             appendLine()
+            appendLine("FUNCOES MULTIBYTE")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedMultibyteFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedMultibyteCount")
+            appendLine("PENDENTES: $pendingMultibyteCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - MULTIBYTE")
+            appendLine("----------------------------------------")
+
+            testedMultibyteFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
             appendLine("ESTATISTICAS GERAIS DO REGISTRO")
             appendLine("----------------------------------------")
             appendLine("Total de registros: ${statistics["total"] ?: 0}")
@@ -6587,12 +6667,16 @@ class MainActivity : Activity() {
                 "RESULTADO CONVERSAO NUMERICA WCHAR: " +
                     if (pendingWcharConvertCount == 0) "APROVADO" else "PENDENTE"
             )
+            appendLine(
+                "RESULTADO MULTIBYTE: " +
+                    if (pendingMultibyteCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
-            appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE, WCTYPE, WCHAR")
-            appendLine("e conversao numerica WCHAR so sao marcadas apos a aprovacao dos testes nativos.")
+            appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE, WCTYPE, WCHAR,")
+            appendLine("conversao numerica WCHAR e MULTIBYTE so sao marcadas apos a aprovacao dos testes nativos.")
         }
 
         showReport(
