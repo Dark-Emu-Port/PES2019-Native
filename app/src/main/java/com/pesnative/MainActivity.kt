@@ -325,6 +325,10 @@ class MainActivity : Activity() {
             testUcrtEnvironmentFunctions()
         }
 
+        button("Testar funções PROCESS UCRT") {
+            testUcrtProcessFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6423,6 +6427,55 @@ class MainActivity : Activity() {
                         "Funções ENVIRONMENT UCRT aprovadas"
                     } else {
                         "Resultado do teste ENVIRONMENT UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES PROCESS UCRT
+    // ==========================================
+
+    private fun testUcrtProcessFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções PROCESS UCRT",
+            "Validando as funções de processo disponíveis no runtime nativo."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtProcessFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES PROCESS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES PROCESS UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções PROCESS UCRT aprovadas"
+                    } else {
+                        "Resultado do teste PROCESS UCRT"
                     },
                     report,
                     false
