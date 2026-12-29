@@ -87,6 +87,9 @@ object NativeRuntime {
     // WCHAR UCRT
     private external fun nativeUcrtWcharFunctionsReport(): String
 
+    // WCHAR UCRT - conversão numérica
+    private external fun nativeUcrtWcharConvertFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -634,6 +637,40 @@ object NativeRuntime {
             "Função JNI do teste WCHAR UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções WCHAR UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES DE CONVERSÃO NUMÉRICA WCHAR UCRT
+    // ==================================================
+
+    fun testUcrtWcharConvertFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtWcharConvertFunctionsReport()
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
+                UcrtBaseRegistry.markWcharConvertFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste de conversão WCHAR UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções de conversão WCHAR UCRT: ${e.message}"
         }
     }
 
