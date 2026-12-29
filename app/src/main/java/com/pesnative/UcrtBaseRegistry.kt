@@ -207,7 +207,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // AMBIENTE - FUNÇÕES TESTADAS NO ANDROID
+    // AMBIENTE
     // ==================================================
 
     private val testedEnvironmentFunctions = listOf(
@@ -216,10 +216,6 @@ object UcrtBaseRegistry {
         "unsetenv",
         "putenv"
     )
-
-    // ==================================================
-    // AMBIENTE - FUNÇÕES MICROSOFT UCRT
-    // ==================================================
 
     private val microsoftEnvironmentFunctions = setOf(
         "getenv_s",
@@ -244,6 +240,77 @@ object UcrtBaseRegistry {
         "_wdupenv",
         "_wgetenv",
         "_wputenv"
+    )
+
+    // ==================================================
+    // PROCESSO
+    // ==================================================
+
+    // _getpid é a função Microsoft UCRT.
+    // O teste nativo utiliza getpid() do Android Bionic
+    // como equivalência funcional de obtenção do PID.
+    //
+    // Isso não significa que _getpid da Microsoft
+    // esteja implementada ou substituída.
+
+    private val testedProcessFunctions = listOf(
+        "_getpid"
+    )
+
+    private val microsoftProcessFunctions = setOf(
+        "_getpid",
+        "_cwait",
+        "_pclose",
+        "_popen",
+        "_wpopen",
+        "_wsystem",
+        "_spawnl",
+        "_spawnle",
+        "_spawnlp",
+        "_spawnlpe",
+        "_spawnv",
+        "_spawnve",
+        "_spawnvp",
+        "_spawnvpe",
+        "_wspawnl",
+        "_wspawnle",
+        "_wspawnlp",
+        "_wspawnlpe",
+        "_wspawnv",
+        "_wspawnve",
+        "_wspawnvp",
+        "_wspawnvpe",
+        "_execl",
+        "_execle",
+        "_execlp",
+        "_execlpe",
+        "_execv",
+        "_execve",
+        "_execvp",
+        "_execvpe",
+        "_wexecl",
+        "_wexecle",
+        "_wexeclp",
+        "_wexeclpe",
+        "_wexecv",
+        "_wexecve",
+        "_wexecvp",
+        "_wexecvpe"
+    )
+
+    private val processPrefixes = listOf(
+        "_getpid",
+        "getpid",
+        "system",
+        "_wsystem",
+        "_spawn",
+        "_wspawn",
+        "_exec",
+        "_wexec",
+        "_cwait",
+        "_popen",
+        "_wpopen",
+        "_pclose"
     )
 
     // ==================================================
@@ -281,6 +348,11 @@ object UcrtBaseRegistry {
                 n in microsoftEnvironmentFunctions ||
                 environmentPrefixes.any { n.startsWith(it) } ->
                 "Ambiente"
+
+            n in testedProcessFunctions ||
+                n in microsoftProcessFunctions ||
+                processPrefixes.any { n.startsWith(it) } ->
+                "Processo"
 
             n in testedCtypeFunctions ->
                 "Caracteres"
@@ -360,6 +432,7 @@ object UcrtBaseRegistry {
                 category == "Conversão multibyte" ||
                 category == "Locale" ||
                 category == "Ambiente" ||
+                category == "Processo" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -694,6 +767,22 @@ object UcrtBaseRegistry {
 
     fun microsoftEnvironmentFunctions(): List<String> =
         microsoftEnvironmentFunctions.toList()
+
+    // ==================================================
+    // PROCESSO
+    // ==================================================
+
+    fun markProcessFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedProcessFunctions)
+
+    fun testedProcessFunctionsCount(): Int =
+        testedProcessFunctions.size
+
+    fun testedProcessFunctions(): List<String> =
+        testedProcessFunctions.toList()
+
+    fun microsoftProcessFunctions(): List<String> =
+        microsoftProcessFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
