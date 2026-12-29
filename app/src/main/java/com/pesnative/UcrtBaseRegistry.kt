@@ -246,12 +246,12 @@ object UcrtBaseRegistry {
     // PROCESSO
     // ==================================================
 
-    // _getpid é a função Microsoft UCRT.
+    // _getpid é uma função Microsoft UCRT.
     // O teste nativo utiliza getpid() do Android Bionic
-    // como equivalência funcional de obtenção do PID.
+    // como equivalência funcional para obter o PID.
     //
-    // Isso não significa que _getpid da Microsoft
-    // esteja implementada ou substituída.
+    // Isso não significa que a implementação original
+    // da Microsoft UCRT esteja disponível ou substituída.
 
     private val testedProcessFunctions = listOf(
         "_getpid"
@@ -810,6 +810,14 @@ object UcrtBaseRegistry {
 
         val values = functions.values
 
+        val processImplemented = values.count {
+            normalize(it.name) in testedProcessFunctions &&
+                it.status == UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val processTotal = microsoftProcessFunctions.size
+        val processTested = testedProcessFunctions.size
+
         return mapOf(
             "total" to values.size,
 
@@ -835,7 +843,18 @@ object UcrtBaseRegistry {
 
             "high" to values.count {
                 it.priority == UcrtFunctionPriority.HIGH
-            }
+            },
+
+            // ESTATÍSTICAS PROCESS UCRT
+
+            "process_total" to processTotal,
+
+            "process_tested" to processTested,
+
+            "process_implemented" to processImplemented,
+
+            "process_not_tested" to
+                (processTotal - processTested)
         )
     }
 }
