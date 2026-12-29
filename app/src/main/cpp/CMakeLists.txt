@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project("pesnative")
 
 # ==================================================
-# CONFIGURACAO DO C++
+# CONFIGURACAO C++
 # ==================================================
 
 set(CMAKE_CXX_STANDARD 17)
@@ -11,7 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ==================================================
-# BIBLIOTECA NATIVA PES 2019
+# BIBLIOTECA NATIVA
 # ==================================================
 
 add_library(
@@ -26,53 +26,26 @@ add_library(
     TranslatorTest.cpp
     X64Decoder.cpp
 
-    # Compatibilidade de memoria Windows
+    # Compatibilidade Windows
     WindowsMemoryCompat.cpp
 
     # Carregador PE
     PeLoader.cpp
     PeSession.cpp
 
-    # ==================================================
-    # TESTES UCRT
-    # ==================================================
-
-    # Memoria
-    native-lib-ucrt-memory.cpp
-
-    # Strings
-    native-lib-ucrt-strings.cpp
-
-    # Entrada e saida
-    native-lib-ucrt-stdio.cpp
-
-    # Matematica
-    native-lib-ucrt-math.cpp
-
-    # Data e hora
-    native-lib-ucrt-time.cpp
-
-    # CTYPE
+    # Testes UCRT existentes
     native-lib-ucrt-ctype.cpp
-
-    # WCTYPE
     native-lib-ucrt-wctype.cpp
-
-    # WCHAR
     native-lib-ucrt-wchar.cpp
-
-    # Conversao numerica WCHAR
     native-lib-ucrt-wchar-convert.cpp
-
-    # Conversoes MULTIBYTE
     native-lib-ucrt-multibyte.cpp
 
-    # LOCALE
+    # Novo módulo LOCALE
     native-lib-ucrt-locale.cpp
 )
 
 # ==================================================
-# DIRETORIOS DE INCLUDES
+# INCLUDES
 # ==================================================
 
 target_include_directories(
@@ -108,7 +81,7 @@ target_compile_options(
 )
 
 # ==================================================
-# DEFINICOES DO PROJETO
+# DEFINICOES
 # ==================================================
 
 target_compile_definitions(
