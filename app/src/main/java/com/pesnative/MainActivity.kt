@@ -321,7 +321,11 @@ class MainActivity : Activity() {
             testUcrtMultibyteFunctions()
         }
 
-        button("Estatísticas do Registro UCRT") {
+        button("Testar funções ENVIRONMENT UCRT") {
+            testUcrtEnvironmentFunctions()
+        }
+
+        button("Estatísticas do Registro UCRT")
             showUcrtRegistryStatistics()
         }
 
@@ -6370,6 +6374,55 @@ class MainActivity : Activity() {
                         "Funções MULTIBYTE UCRT aprovadas"
                     } else {
                         "Resultado do teste MULTIBYTE UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES ENVIRONMENT UCRT
+    // ==========================================
+
+    private fun testUcrtEnvironmentFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções ENVIRONMENT UCRT",
+            "Validando getenv, setenv, unsetenv e putenv."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtEnvironmentFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNÇÕES ENVIRONMENT UCRT\\n" +
+                    "========================================\\n\\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNÇÕES ENVIRONMENT UCRT\\n" +
+                    "========================================\\n\\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções ENVIRONMENT UCRT aprovadas"
+                    } else {
+                        "Resultado do teste ENVIRONMENT UCRT"
                     },
                     report,
                     false
