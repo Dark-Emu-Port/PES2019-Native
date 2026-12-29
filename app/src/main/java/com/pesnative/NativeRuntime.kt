@@ -99,6 +99,9 @@ object NativeRuntime {
     // ENVIRONMENT UCRT
     private external fun nativeUcrtEnvironmentFunctionsReport(): String
 
+    // PROCESS UCRT
+    private external fun nativeUcrtProcessFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -782,6 +785,40 @@ object NativeRuntime {
             "Função JNI do teste ENVIRONMENT UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções ENVIRONMENT UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES PROCESS UCRT
+    // ==================================================
+
+    fun testUcrtProcessFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtProcessFunctionsReport()
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
+                UcrtBaseRegistry.markProcessFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste PROCESS UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções PROCESS UCRT: ${e.message}"
         }
     }
 
