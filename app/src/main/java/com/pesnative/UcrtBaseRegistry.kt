@@ -175,10 +175,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // 13 FUNÇÕES WCHAR
-    //
-    // Manipulação de strings wide.
-    // Só serão marcadas como implementadas após
-    // aprovação do teste nativo correspondente.
     // ==================================================
 
     private val testedWcharFunctions = listOf(
@@ -195,6 +191,20 @@ object UcrtBaseRegistry {
         "wcspbrk",
         "wcsspn",
         "wcscspn"
+    )
+
+    // ==================================================
+    // 7 FUNÇÕES DE CONVERSÃO NUMÉRICA WCHAR
+    // ==================================================
+
+    private val testedWcharConvertFunctions = listOf(
+        "wcstol",
+        "wcstoul",
+        "wcstoll",
+        "wcstoull",
+        "wcstof",
+        "wcstod",
+        "wcstold"
     )
 
     // ==================================================
@@ -302,6 +312,9 @@ object UcrtBaseRegistry {
             n in testedWctypeFunctions ->
                 "Caracteres wide"
 
+            n in testedWcharConvertFunctions ->
+                "Conversão numérica wide"
+
             n in testedWcharFunctions ->
                 "Strings wide"
 
@@ -363,6 +376,7 @@ object UcrtBaseRegistry {
                 category == "Caracteres" ||
                 category == "Caracteres wide" ||
                 category == "Strings wide" ||
+                category == "Conversão numérica wide" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -694,8 +708,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // REGISTRO DAS 13 FUNÇÕES WCTYPE
-    //
-    // Chamado somente após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -731,8 +743,6 @@ object UcrtBaseRegistry {
 
     // ==================================================
     // REGISTRO DAS 13 FUNÇÕES WCHAR
-    //
-    // Chamado somente após aprovação do teste nativo.
     // ==================================================
 
     @Synchronized
@@ -747,7 +757,41 @@ object UcrtBaseRegistry {
             val current = find(name) ?: continue
 
             if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
 
+        return updated
+    }
+
+    fun testedWcharFunctionsCount(): Int =
+        testedWcharFunctions.size
+
+    fun testedWcharFunctions(): List<String> =
+        testedWcharFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 7 FUNÇÕES DE CONVERSÃO WCHAR
+    // ==================================================
+
+    @Synchronized
+    fun markWcharConvertFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedWcharConvertFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
                 if (updateStatus(
                         name,
                         UcrtFunctionStatus.IMPLEMENTED
@@ -762,18 +806,18 @@ object UcrtBaseRegistry {
     }
 
     // ==================================================
-    // QUANTIDADE DE FUNÇÕES WCHAR TESTADAS
+    // QUANTIDADE DE FUNÇÕES DE CONVERSÃO WCHAR
     // ==================================================
 
-    fun testedWcharFunctionsCount(): Int =
-        testedWcharFunctions.size
+    fun testedWcharConvertFunctionsCount(): Int =
+        testedWcharConvertFunctions.size
 
     // ==================================================
-    // LISTA DE FUNÇÕES WCHAR TESTADAS
+    // LISTA DE FUNÇÕES DE CONVERSÃO WCHAR
     // ==================================================
 
-    fun testedWcharFunctions(): List<String> =
-        testedWcharFunctions.toList()
+    fun testedWcharConvertFunctions(): List<String> =
+        testedWcharConvertFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
