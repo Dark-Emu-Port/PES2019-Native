@@ -313,6 +313,10 @@ class MainActivity : Activity() {
             testUcrtWcharFunctions()
         }
 
+        button("Testar conversões numéricas WCHAR UCRT") {
+            testUcrtWcharConvertFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6271,6 +6275,56 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS CONVERSÕES NUMÉRICAS WCHAR UCRT
+    // ==========================================
+
+    private fun testUcrtWcharConvertFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Conversões numéricas WCHAR UCRT",
+            "Validando wcstol, wcstoul, wcstoll, wcstoull, " +
+                "wcstof, wcstod e wcstold."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtWcharConvertFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS CONVERSÕES NUMÉRICAS WCHAR UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS CONVERSÕES NUMÉRICAS WCHAR UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Conversões numéricas WCHAR aprovadas"
+                    } else {
+                        "Resultado das conversões numéricas WCHAR"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6295,6 +6349,8 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedWctypeFunctions()
         val testedWcharFunctions =
             UcrtBaseRegistry.testedWcharFunctions()
+        val testedWcharConvertFunctions =
+            UcrtBaseRegistry.testedWcharConvertFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6331,6 +6387,12 @@ class MainActivity : Activity() {
                 UcrtFunctionStatus.IMPLEMENTED
         }
 
+        val implementedWcharConvertCount =
+            testedWcharConvertFunctions.count { name ->
+                UcrtBaseRegistry.find(name)?.status ==
+                    UcrtFunctionStatus.IMPLEMENTED
+            }
+
         val pendingStringCount =
             testedStringFunctions.size - implementedStringCount
         val pendingStdioCount =
@@ -6345,6 +6407,8 @@ class MainActivity : Activity() {
             testedWctypeFunctions.size - implementedWctypeCount
         val pendingWcharCount =
             testedWcharFunctions.size - implementedWcharCount
+        val pendingWcharConvertCount =
+            testedWcharConvertFunctions.size - implementedWcharConvertCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6466,6 +6530,22 @@ class MainActivity : Activity() {
             }
 
             appendLine()
+            appendLine("CONVERSOES NUMERICAS WCHAR")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes testadas: ${testedWcharConvertFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedWcharConvertCount")
+            appendLine("PENDENTES: $pendingWcharConvertCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - WCHAR CONVERSAO NUMERICA")
+            appendLine("----------------------------------------")
+
+            testedWcharConvertFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+
+            appendLine()
             appendLine("ESTATISTICAS GERAIS DO REGISTRO")
             appendLine("----------------------------------------")
             appendLine("Total de registros: ${statistics["total"] ?: 0}")
@@ -6503,12 +6583,16 @@ class MainActivity : Activity() {
                 "RESULTADO WCHAR: " +
                     if (pendingWcharCount == 0) "APROVADO" else "PENDENTE"
             )
+            appendLine(
+                "RESULTADO CONVERSAO NUMERICA WCHAR: " +
+                    if (pendingWcharConvertCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
-            appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE, WCTYPE e WCHAR")
-            appendLine("so sao marcadas apos a aprovacao dos respectivos testes nativos.")
+            appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE, WCTYPE, WCHAR")
+            appendLine("e conversao numerica WCHAR so sao marcadas apos a aprovacao dos testes nativos.")
         }
 
         showReport(
