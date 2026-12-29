@@ -38,6 +38,9 @@ add_library(
 
     # Testes UCRT - conversão numérica WCHAR
     native-lib-ucrt-wchar-convert.cpp
+
+    # Testes UCRT - conversões multibyte
+    native-lib-ucrt-multibyte.cpp
 )
 
 target_include_directories(
