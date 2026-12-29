@@ -237,6 +237,20 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // 7 FUNÇÕES ENVIRONMENT
+    // ==================================================
+
+    private val testedEnvironmentFunctions = listOf(
+        "getenv",
+        "setenv",
+        "unsetenv",
+        "putenv",
+        "getenv_s",
+        "_putenv_s",
+        "_dupenv_s"
+    )
+
+    // ==================================================
     // ENTRADA E SAÍDA
     // ==================================================
 
@@ -335,6 +349,9 @@ object UcrtBaseRegistry {
         return when {
             n in memoryFunctions -> "Memória"
 
+            n in testedEnvironmentFunctions ->
+                "Ambiente"
+
             n in testedCtypeFunctions ->
                 "Caracteres"
 
@@ -414,6 +431,7 @@ object UcrtBaseRegistry {
                 category == "Conversão numérica wide" ||
                 category == "Conversão multibyte" ||
                 category == "Locale" ||
+                category == "Ambiente" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -914,19 +932,55 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES LOCALE
-    // ==================================================
-
     fun testedLocaleFunctionsCount(): Int =
         testedLocaleFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES LOCALE
-    // ==================================================
-
     fun testedLocaleFunctions(): List<String> =
         testedLocaleFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 7 FUNÇÕES ENVIRONMENT
+    // ==================================================
+
+    @Synchronized
+    fun markEnvironmentFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedEnvironmentFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES ENVIRONMENT
+    // ==================================================
+
+    fun testedEnvironmentFunctionsCount(): Int =
+        testedEnvironmentFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES ENVIRONMENT
+    // ==================================================
+
+    fun testedEnvironmentFunctions(): List<String> =
+        testedEnvironmentFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
