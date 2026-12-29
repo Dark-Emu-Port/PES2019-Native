@@ -91,6 +91,12 @@ add_library(
     # --------------------------------------------------
 
     native-lib-ucrt-environment.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - PROCESSO
+    # --------------------------------------------------
+
+    native-lib-ucrt-process.cpp
 )
 
 # ==================================================
@@ -168,5 +174,6 @@ message(STATUS "Conversao WCHAR: Incluida")
 message(STATUS "Conversao MULTIBYTE: Incluida")
 message(STATUS "Testes LOCALE: Incluidos")
 message(STATUS "Testes ENVIRONMENT: Incluidos")
+message(STATUS "Testes PROCESS: Incluidos")
 
 message(STATUS "========================================")
