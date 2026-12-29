@@ -42,230 +42,25 @@ object UcrtBaseRegistry {
         "tow", "wct", "mbtow", "wctom"
     )
 
-    // ==================================================
-    // 21 FUNÇÕES DE STRINGS VALIDADAS
-    // ==================================================
-
     private val testedStringFunctions = listOf(
-        "strlen",
-        "strcmp",
-        "strcpy",
-        "strncpy",
-        "strcat",
-        "strchr",
-        "strstr",
-        "_stricmp",
-        "strncmp",
-        "strnlen",
-        "strrchr",
-        "strspn",
-        "strcspn",
-        "strpbrk",
-        "_strnicmp",
-        "strtok",
-        "_strlwr",
-        "_strupr",
-        "_strrev",
-        "_strset",
-        "_strnset"
-    )
-
-    // ==================================================
-    // 13 FUNÇÕES DE ENTRADA E SAÍDA VALIDADAS
-    // ==================================================
-
-    private val testedStdioFunctions = listOf(
-        "printf",
-        "sprintf",
-        "snprintf",
-        "puts",
-        "putchar",
-        "fopen",
-        "fclose",
-        "fread",
-        "fwrite",
-        "fseek",
-        "ftell",
-        "feof",
-        "ferror"
-    )
-
-    // ==================================================
-    // 20 FUNÇÕES MATEMÁTICAS VALIDADAS
-    // ==================================================
-
-    private val testedMathFunctions = listOf(
-        "abs",
-        "labs",
-        "llabs",
-        "sqrt",
-        "pow",
-        "ceil",
-        "floor",
-        "round",
-        "trunc",
-        "sin",
-        "cos",
-        "tan",
-        "asin",
-        "acos",
-        "atan",
-        "atan2",
-        "log",
-        "log10",
-        "exp",
-        "fmod"
-    )
-
-    // ==================================================
-    // 9 FUNÇÕES DE DATA E HORA VALIDADAS
-    // ==================================================
-
-    private val testedTimeFunctions = listOf(
-        "time",
-        "clock",
-        "difftime",
-        "mktime",
-        "localtime",
-        "gmtime",
-        "asctime",
-        "ctime",
-        "strftime"
-    )
-
-    // ==================================================
-    // 13 FUNÇÕES CTYPE VALIDADAS
-    // ==================================================
-
-    private val testedCtypeFunctions = listOf(
-        "isalpha",
-        "isdigit",
-        "isalnum",
-        "islower",
-        "isupper",
-        "isspace",
-        "ispunct",
-        "isxdigit",
-        "isprint",
-        "isgraph",
-        "iscntrl",
-        "tolower",
-        "toupper"
-    )
-
-    // ==================================================
-    // 13 FUNÇÕES WCTYPE VALIDADAS
-    // ==================================================
-
-    private val testedWctypeFunctions = listOf(
-        "iswalpha",
-        "iswdigit",
-        "iswalnum",
-        "iswlower",
-        "iswupper",
-        "iswspace",
-        "iswpunct",
-        "iswxdigit",
-        "iswprint",
-        "iswgraph",
-        "iswcntrl",
-        "towlower",
-        "towupper"
-    )
-
-    // ==================================================
-    // 13 FUNÇÕES WCHAR
-    // ==================================================
-
-    private val testedWcharFunctions = listOf(
-        "wcslen",
-        "wcscmp",
-        "wcsncmp",
-        "wcscpy",
-        "wcsncpy",
-        "wcscat",
-        "wcsncat",
-        "wcschr",
-        "wcsrchr",
-        "wcsstr",
-        "wcspbrk",
-        "wcsspn",
-        "wcscspn"
-    )
-
-    // ==================================================
-    // 7 FUNÇÕES DE CONVERSÃO NUMÉRICA WCHAR
-    // ==================================================
-
-    private val testedWcharConvertFunctions = listOf(
-        "wcstol",
-        "wcstoul",
-        "wcstoll",
-        "wcstoull",
-        "wcstof",
-        "wcstod",
-        "wcstold"
-    )
-
-    // ==================================================
-    // 9 FUNÇÕES MULTIBYTE
-    // ==================================================
-
-    private val testedMultibyteFunctions = listOf(
-        "mbstowcs",
-        "wcstombs",
-        "mbsrtowcs",
-        "wcsrtombs",
-        "mbrtowc",
-        "wcrtomb",
-        "mbsinit",
-        "btowc",
-        "wctob"
-    )
-
-    // ==================================================
-    // 6 FUNÇÕES LOCALE
-    // ==================================================
-
-    private val testedLocaleFunctions = listOf(
-        "setlocale",
-        "localeconv",
-        "strcoll",
-        "strxfrm",
-        "wcscoll",
-        "wcsxfrm"
-    )
-
-    // ==================================================
-    // 4 FUNÇÕES DE AMBIENTE TESTÁVEIS NO ANDROID
-    // ==================================================
-
-    private val testedEnvironmentFunctions = listOf(
-        "getenv",
-        "setenv",
-        "unsetenv",
-        "putenv"
-    )
-
-    // ==================================================
-    // FUNÇÕES DE AMBIENTE MICROSOFT UCRT
-    // ==================================================
-
-    private val microsoftEnvironmentFunctions = setOf(
-        "getenv_s",
-        "_getenv_s",
-        "_putenv",
-        "_putenv_s",
-        "_dupenv_s",
-        "_wdupenv_s",
-        "_wgetenv",
-        "_wputenv",
-        "_wputenv_s"
+        "strlen", "strcmp", "strcpy", "strncpy",
+        "strcat", "strchr", "strstr", "_stricmp",
+        "strncmp", "strnlen", "strrchr", "strspn",
+        "strcspn", "strpbrk", "_strnicmp",
+        "strtok", "_strlwr", "_strupr",
+        "_strrev", "_strset", "_strnset"
     )
 
     // ==================================================
     // ENTRADA E SAÍDA
     // ==================================================
+
+    private val testedStdioFunctions = listOf(
+        "printf", "sprintf", "snprintf",
+        "puts", "putchar", "fopen", "fclose",
+        "fread", "fwrite", "fseek", "ftell",
+        "feof", "ferror"
+    )
 
     private val stdioPrefixes = listOf(
         "printf", "fprintf", "sprintf",
@@ -280,10 +75,6 @@ object UcrtBaseRegistry {
         "swscanf", "puts", "putchar",
         "_stdio", "__stdio"
     )
-
-    // ==================================================
-    // ARQUIVOS
-    // ==================================================
 
     private val filePrefixes = listOf(
         "fopen", "freopen", "fclose",
@@ -303,6 +94,14 @@ object UcrtBaseRegistry {
     // MATEMÁTICA
     // ==================================================
 
+    private val testedMathFunctions = listOf(
+        "abs", "labs", "llabs", "sqrt", "pow",
+        "ceil", "floor", "round", "trunc",
+        "sin", "cos", "tan", "asin", "acos",
+        "atan", "atan2", "log", "log10",
+        "exp", "fmod"
+    )
+
     private val mathFunctions = setOf(
         "sin", "cos", "tan", "asin", "acos",
         "atan", "atan2", "sqrt", "pow",
@@ -319,8 +118,14 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // TEMPO
+    // DATA E HORA
     // ==================================================
+
+    private val testedTimeFunctions = listOf(
+        "time", "clock", "difftime",
+        "mktime", "localtime", "gmtime",
+        "asctime", "ctime", "strftime"
+    )
 
     private val timeFunctions = setOf(
         "time", "_time64", "_time32",
@@ -335,7 +140,114 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // INICIALIZAÇÃO E RUNTIME
+    // CTYPE
+    // ==================================================
+
+    private val testedCtypeFunctions = listOf(
+        "isalpha", "isdigit", "isalnum",
+        "islower", "isupper", "isspace",
+        "ispunct", "isxdigit", "isprint",
+        "isgraph", "iscntrl", "tolower",
+        "toupper"
+    )
+
+    // ==================================================
+    // WCTYPE
+    // ==================================================
+
+    private val testedWctypeFunctions = listOf(
+        "iswalpha", "iswdigit", "iswalnum",
+        "iswlower", "iswupper", "iswspace",
+        "iswpunct", "iswxdigit", "iswprint",
+        "iswgraph", "iswcntrl", "towlower",
+        "towupper"
+    )
+
+    // ==================================================
+    // WCHAR
+    // ==================================================
+
+    private val testedWcharFunctions = listOf(
+        "wcslen", "wcscmp", "wcsncmp",
+        "wcscpy", "wcsncpy", "wcscat",
+        "wcsncat", "wcschr", "wcsrchr",
+        "wcsstr", "wcspbrk", "wcsspn",
+        "wcscspn"
+    )
+
+    // ==================================================
+    // CONVERSÃO NUMÉRICA WCHAR
+    // ==================================================
+
+    private val testedWcharConvertFunctions = listOf(
+        "wcstol", "wcstoul", "wcstoll",
+        "wcstoull", "wcstof", "wcstod",
+        "wcstold"
+    )
+
+    // ==================================================
+    // MULTIBYTE
+    // ==================================================
+
+    private val testedMultibyteFunctions = listOf(
+        "mbstowcs", "wcstombs",
+        "mbsrtowcs", "wcsrtombs",
+        "mbrtowc", "wcrtomb",
+        "mbsinit", "btowc", "wctob"
+    )
+
+    // ==================================================
+    // LOCALE
+    // ==================================================
+
+    private val testedLocaleFunctions = listOf(
+        "setlocale", "localeconv",
+        "strcoll", "strxfrm",
+        "wcscoll", "wcsxfrm"
+    )
+
+    // ==================================================
+    // AMBIENTE - FUNÇÕES TESTADAS NO ANDROID
+    // ==================================================
+
+    private val testedEnvironmentFunctions = listOf(
+        "getenv",
+        "setenv",
+        "unsetenv",
+        "putenv"
+    )
+
+    // ==================================================
+    // AMBIENTE - FUNÇÕES MICROSOFT UCRT
+    // ==================================================
+
+    private val microsoftEnvironmentFunctions = setOf(
+        "getenv_s",
+        "_getenv_s",
+        "_putenv",
+        "_putenv_s",
+        "_dupenv_s",
+        "_wdupenv_s",
+        "_wgetenv",
+        "_wputenv",
+        "_wputenv_s"
+    )
+
+    private val environmentPrefixes = listOf(
+        "getenv",
+        "_getenv",
+        "setenv",
+        "unsetenv",
+        "putenv",
+        "_putenv",
+        "_dupenv",
+        "_wdupenv",
+        "_wgetenv",
+        "_wputenv"
+    )
+
+    // ==================================================
+    // RUNTIME
     // ==================================================
 
     private val runtimePrefixes = listOf(
@@ -357,13 +269,17 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private fun categoryFor(name: String): String {
+
         val n = normalize(name)
 
         return when {
-            n in memoryFunctions -> "Memória"
+
+            n in memoryFunctions ->
+                "Memória"
 
             n in testedEnvironmentFunctions ||
-                n in microsoftEnvironmentFunctions ->
+                n in microsoftEnvironmentFunctions ||
+                environmentPrefixes.any { n.startsWith(it) } ->
                 "Ambiente"
 
             n in testedCtypeFunctions ->
@@ -384,9 +300,11 @@ object UcrtBaseRegistry {
             n in testedLocaleFunctions ->
                 "Locale"
 
-            n in timeFunctions -> "Tempo"
+            n in timeFunctions ->
+                "Tempo"
 
-            n in mathFunctions -> "Matemática"
+            n in mathFunctions ->
+                "Matemática"
 
             stdioPrefixes.any { n.startsWith(it) } ->
                 "Entrada e saída formatada"
@@ -407,14 +325,8 @@ object UcrtBaseRegistry {
                 n.startsWith("_endthread") ->
                 "Threads e sincronização"
 
-            n.startsWith("_getenv") ||
-                n.startsWith("getenv") ||
-                n.startsWith("_putenv") ||
-                n.startsWith("_wdupenv") ||
-                n.startsWith("_dupenv") ->
-                "Ambiente"
-
-            else -> "Outras"
+            else ->
+                "Outras"
         }
     }
 
@@ -426,9 +338,11 @@ object UcrtBaseRegistry {
         name: String,
         category: String
     ): UcrtFunctionPriority {
+
         val n = normalize(name)
 
         return when {
+
             n in criticalMemoryFunctions ->
                 UcrtFunctionPriority.CRITICAL
 
@@ -460,10 +374,6 @@ object UcrtBaseRegistry {
     // IDENTIFICAÇÃO
     // ==================================================
 
-    /**
-     * Cria um registro somente se ainda não existir.
-     * Nunca altera o status de um registro existente.
-     */
     @Synchronized
     fun identify(name: String): UcrtBaseFunction? {
 
@@ -482,7 +392,8 @@ object UcrtBaseRegistry {
             category = category,
             priority = priorityFor(name, category),
             status = UcrtFunctionStatus.IDENTIFIED,
-            description = "Símbolo identificado na análise estática."
+            description =
+                "Símbolo identificado na análise estática."
         )
 
         functions[key] = function
@@ -512,8 +423,9 @@ object UcrtBaseRegistry {
                     existing.description
                 },
                 dependencies = (
-                    existing.dependencies + function.dependencies
-                ).distinct()
+                    existing.dependencies +
+                        function.dependencies
+                    ).distinct()
             )
 
             return false
@@ -606,19 +518,23 @@ object UcrtBaseRegistry {
     }
 
     // ==================================================
-    // REGISTRO DAS 21 FUNÇÕES DE STRINGS IMPLEMENTADAS
+    // REGISTRO CENTRALIZADO
     // ==================================================
 
     @Synchronized
-    fun markStringFunctionsImplemented(): Int {
+    private fun markFunctionsImplemented(
+        names: List<String>
+    ): Int {
 
         var updated = 0
 
-        for (name in testedStringFunctions) {
+        for (name in names) {
 
-            val function = identify(name) ?: continue
+            identify(name) ?: continue
 
-            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
 
                 if (updateStatus(
                         name,
@@ -632,6 +548,13 @@ object UcrtBaseRegistry {
 
         return updated
     }
+
+    // ==================================================
+    // STRINGS
+    // ==================================================
+
+    fun markStringFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedStringFunctions)
 
     fun testedStringFunctionsCount(): Int =
         testedStringFunctions.size
@@ -640,32 +563,11 @@ object UcrtBaseRegistry {
         testedStringFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 13 FUNÇÕES DE ENTRADA E SAÍDA
+    // STDIO
     // ==================================================
 
-    @Synchronized
-    fun markStdioFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedStdioFunctions) {
-
-            val function = identify(name) ?: continue
-
-            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markStdioFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedStdioFunctions)
 
     fun testedStdioFunctionsCount(): Int =
         testedStdioFunctions.size
@@ -674,32 +576,11 @@ object UcrtBaseRegistry {
         testedStdioFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 20 FUNÇÕES MATEMÁTICAS IMPLEMENTADAS
+    // MATEMÁTICA
     // ==================================================
 
-    @Synchronized
-    fun markMathFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedMathFunctions) {
-
-            val function = identify(name) ?: continue
-
-            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markMathFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedMathFunctions)
 
     fun testedMathFunctionsCount(): Int =
         testedMathFunctions.size
@@ -708,32 +589,11 @@ object UcrtBaseRegistry {
         testedMathFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 9 FUNÇÕES DE DATA E HORA
+    // DATA E HORA
     // ==================================================
 
-    @Synchronized
-    fun markTimeFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedTimeFunctions) {
-
-            val function = identify(name) ?: continue
-
-            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markTimeFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedTimeFunctions)
 
     fun testedTimeFunctionsCount(): Int =
         testedTimeFunctions.size
@@ -742,32 +602,11 @@ object UcrtBaseRegistry {
         testedTimeFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 13 FUNÇÕES CTYPE IMPLEMENTADAS
+    // CTYPE
     // ==================================================
 
-    @Synchronized
-    fun markCtypeFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedCtypeFunctions) {
-
-            val function = identify(name) ?: continue
-
-            if (function.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markCtypeFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedCtypeFunctions)
 
     fun testedCtypeFunctionsCount(): Int =
         testedCtypeFunctions.size
@@ -776,33 +615,11 @@ object UcrtBaseRegistry {
         testedCtypeFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 13 FUNÇÕES WCTYPE
+    // WCTYPE
     // ==================================================
 
-    @Synchronized
-    fun markWctypeFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedWctypeFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markWctypeFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedWctypeFunctions)
 
     fun testedWctypeFunctionsCount(): Int =
         testedWctypeFunctions.size
@@ -811,33 +628,11 @@ object UcrtBaseRegistry {
         testedWctypeFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 13 FUNÇÕES WCHAR
+    // WCHAR
     // ==================================================
 
-    @Synchronized
-    fun markWcharFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedWcharFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markWcharFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedWcharFunctions)
 
     fun testedWcharFunctionsCount(): Int =
         testedWcharFunctions.size
@@ -846,33 +641,11 @@ object UcrtBaseRegistry {
         testedWcharFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 7 FUNÇÕES DE CONVERSÃO WCHAR
+    // CONVERSÃO NUMÉRICA WCHAR
     // ==================================================
 
-    @Synchronized
-    fun markWcharConvertFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedWcharConvertFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markWcharConvertFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedWcharConvertFunctions)
 
     fun testedWcharConvertFunctionsCount(): Int =
         testedWcharConvertFunctions.size
@@ -881,34 +654,11 @@ object UcrtBaseRegistry {
         testedWcharConvertFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 9 FUNÇÕES MULTIBYTE
+    // MULTIBYTE
     // ==================================================
 
-    @Synchronized
-    fun markMultibyteFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedMultibyteFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markMultibyteFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedMultibyteFunctions)
 
     fun testedMultibyteFunctionsCount(): Int =
         testedMultibyteFunctions.size
@@ -917,34 +667,11 @@ object UcrtBaseRegistry {
         testedMultibyteFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 6 FUNÇÕES LOCALE
+    // LOCALE
     // ==================================================
 
-    @Synchronized
-    fun markLocaleFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedLocaleFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
+    fun markLocaleFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedLocaleFunctions)
 
     fun testedLocaleFunctionsCount(): Int =
         testedLocaleFunctions.size
@@ -953,48 +680,20 @@ object UcrtBaseRegistry {
         testedLocaleFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 4 FUNÇÕES DE AMBIENTE
+    // AMBIENTE
     // ==================================================
 
-    @Synchronized
-    fun markEnvironmentFunctionsImplemented(): Int {
-
-        var updated = 0
-
-        for (name in testedEnvironmentFunctions) {
-
-            identify(name) ?: continue
-
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
-            }
-        }
-
-        return updated
-    }
-
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES DE AMBIENTE
-    // ==================================================
+    fun markEnvironmentFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedEnvironmentFunctions)
 
     fun testedEnvironmentFunctionsCount(): Int =
         testedEnvironmentFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES DE AMBIENTE
-    // ==================================================
-
     fun testedEnvironmentFunctions(): List<String> =
         testedEnvironmentFunctions.toList()
+
+    fun microsoftEnvironmentFunctions(): List<String> =
+        microsoftEnvironmentFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
