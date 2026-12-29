@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project("pesnative")
 
 # ==================================================
-# CONFIGURACAO C++
+# CONFIGURACAO DO C++
 # ==================================================
 
 set(CMAKE_CXX_STANDARD 17)
@@ -11,41 +11,90 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # ==================================================
-# BIBLIOTECA NATIVA
+# BIBLIOTECA NATIVA PES 2019
 # ==================================================
 
 add_library(
     pesnative
     SHARED
 
-    # Runtime principal
+    # --------------------------------------------------
+    # RUNTIME PRINCIPAL
+    # --------------------------------------------------
+
     native-lib.cpp
 
-    # Tradutor ARM64 / x64
+    # --------------------------------------------------
+    # TRADUTOR ARM64
+    # --------------------------------------------------
+
     Arm64Translator.cpp
     TranslatorTest.cpp
+
+    # --------------------------------------------------
+    # DECODER X64
+    # --------------------------------------------------
+
     X64Decoder.cpp
 
-    # Compatibilidade Windows
+    # --------------------------------------------------
+    # COMPATIBILIDADE DE MEMORIA WINDOWS
+    # --------------------------------------------------
+
     WindowsMemoryCompat.cpp
 
-    # Carregador PE
+    # --------------------------------------------------
+    # CARREGADOR PE
+    # --------------------------------------------------
+
     PeLoader.cpp
     PeSession.cpp
 
-    # Testes UCRT existentes
+    # --------------------------------------------------
+    # TESTES UCRT - CTYPE
+    # --------------------------------------------------
+
     native-lib-ucrt-ctype.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - WCTYPE
+    # --------------------------------------------------
+
     native-lib-ucrt-wctype.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - WCHAR
+    # --------------------------------------------------
+
     native-lib-ucrt-wchar.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - CONVERSAO NUMERICA WCHAR
+    # --------------------------------------------------
+
     native-lib-ucrt-wchar-convert.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - MULTIBYTE
+    # --------------------------------------------------
+
     native-lib-ucrt-multibyte.cpp
 
-    # Novo módulo LOCALE
+    # --------------------------------------------------
+    # TESTES UCRT - LOCALE
+    # --------------------------------------------------
+
     native-lib-ucrt-locale.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - AMBIENTE
+    # --------------------------------------------------
+
+    native-lib-ucrt-environment.cpp
 )
 
 # ==================================================
-# INCLUDES
+# DIRETORIO DE INCLUDES
 # ==================================================
 
 target_include_directories(
@@ -65,6 +114,7 @@ find_library(
 
 target_link_libraries(
     pesnative
+    PRIVATE
     ${android-log-lib}
 )
 
@@ -75,18 +125,48 @@ target_link_libraries(
 target_compile_options(
     pesnative
     PRIVATE
+
     -Wall
     -Wextra
     -Wno-unused-parameter
 )
 
 # ==================================================
-# DEFINICOES
+# DEFINICOES DO PROJETO
 # ==================================================
 
 target_compile_definitions(
     pesnative
     PRIVATE
+
     PESNATIVE_ANDROID=1
     PESNATIVE_UCRT_TESTS=1
 )
+
+# ==================================================
+# INFORMACOES DE CONFIGURACAO
+# ==================================================
+
+message(STATUS "========================================")
+message(STATUS "PES 2019 NATIVE")
+message(STATUS "Configuracao CMake")
+message(STATUS "========================================")
+
+message(STATUS "Biblioteca: pesnative")
+message(STATUS "Linguagem: C++")
+message(STATUS "Padrao: C++17")
+message(STATUS "Arquitetura Android: ARM64")
+message(STATUS "Testes UCRT: Habilitados")
+message(STATUS "Tradutor ARM64: Incluido")
+message(STATUS "Decoder x64: Incluido")
+message(STATUS "Carregador PE: Incluido")
+message(STATUS "Compatibilidade de memoria: Incluida")
+message(STATUS "Testes CTYPE: Incluidos")
+message(STATUS "Testes WCTYPE: Incluidos")
+message(STATUS "Testes WCHAR: Incluidos")
+message(STATUS "Conversao WCHAR: Incluida")
+message(STATUS "Conversao MULTIBYTE: Incluida")
+message(STATUS "Testes LOCALE: Incluidos")
+message(STATUS "Testes ENVIRONMENT: Incluidos")
+
+message(STATUS "========================================")
