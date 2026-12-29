@@ -2,9 +2,17 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("pesnative")
 
+# ==================================================
+# CONFIGURACAO DO C++
+# ==================================================
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# ==================================================
+# BIBLIOTECA NATIVA PES 2019
+# ==================================================
 
 add_library(
     pesnative
@@ -13,41 +21,69 @@ add_library(
     # Runtime principal
     native-lib.cpp
 
-    # Tradução ARM64
+    # Tradutor ARM64 / x64
     Arm64Translator.cpp
     TranslatorTest.cpp
-
-    # Decodificador x64
     X64Decoder.cpp
 
-    # Compatibilidade de memória Windows
+    # Compatibilidade de memoria Windows
     WindowsMemoryCompat.cpp
 
-    # Carregamento PE
+    # Carregador PE
     PeLoader.cpp
     PeSession.cpp
 
-    # Testes UCRT - CTYPE
+    # ==================================================
+    # TESTES UCRT
+    # ==================================================
+
+    # Memoria
+    native-lib-ucrt-memory.cpp
+
+    # Strings
+    native-lib-ucrt-strings.cpp
+
+    # Entrada e saida
+    native-lib-ucrt-stdio.cpp
+
+    # Matematica
+    native-lib-ucrt-math.cpp
+
+    # Data e hora
+    native-lib-ucrt-time.cpp
+
+    # CTYPE
     native-lib-ucrt-ctype.cpp
 
-    # Testes UCRT - WCTYPE
+    # WCTYPE
     native-lib-ucrt-wctype.cpp
 
-    # Testes UCRT - WCHAR
+    # WCHAR
     native-lib-ucrt-wchar.cpp
 
-    # Testes UCRT - conversão numérica WCHAR
+    # Conversao numerica WCHAR
     native-lib-ucrt-wchar-convert.cpp
 
-    # Testes UCRT - conversões multibyte
+    # Conversoes MULTIBYTE
     native-lib-ucrt-multibyte.cpp
+
+    # LOCALE
+    native-lib-ucrt-locale.cpp
 )
+
+# ==================================================
+# DIRETORIOS DE INCLUDES
+# ==================================================
 
 target_include_directories(
     pesnative
     PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# ==================================================
+# BIBLIOTECAS ANDROID
+# ==================================================
 
 find_library(
     android-log-lib
@@ -59,6 +95,10 @@ target_link_libraries(
     ${android-log-lib}
 )
 
+# ==================================================
+# OPCOES DE COMPILACAO
+# ==================================================
+
 target_compile_options(
     pesnative
     PRIVATE
@@ -66,6 +106,10 @@ target_compile_options(
     -Wextra
     -Wno-unused-parameter
 )
+
+# ==================================================
+# DEFINICOES DO PROJETO
+# ==================================================
 
 target_compile_definitions(
     pesnative
