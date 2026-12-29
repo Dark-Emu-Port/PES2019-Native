@@ -224,6 +224,19 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // 6 FUNÇÕES LOCALE
+    // ==================================================
+
+    private val testedLocaleFunctions = listOf(
+        "setlocale",
+        "localeconv",
+        "strcoll",
+        "strxfrm",
+        "wcscoll",
+        "wcsxfrm"
+    )
+
+    // ==================================================
     // ENTRADA E SAÍDA
     // ==================================================
 
@@ -337,6 +350,9 @@ object UcrtBaseRegistry {
             n in testedMultibyteFunctions ->
                 "Conversão multibyte"
 
+            n in testedLocaleFunctions ->
+                "Locale"
+
             n in timeFunctions -> "Tempo"
 
             n in mathFunctions -> "Matemática"
@@ -397,6 +413,7 @@ object UcrtBaseRegistry {
                 category == "Strings wide" ||
                 category == "Conversão numérica wide" ||
                 category == "Conversão multibyte" ||
+                category == "Locale" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
                 category == "Entrada e saída formatada" ->
@@ -861,19 +878,55 @@ object UcrtBaseRegistry {
         return updated
     }
 
-    // ==================================================
-    // QUANTIDADE DE FUNÇÕES MULTIBYTE
-    // ==================================================
-
     fun testedMultibyteFunctionsCount(): Int =
         testedMultibyteFunctions.size
 
-    // ==================================================
-    // LISTA DE FUNÇÕES MULTIBYTE
-    // ==================================================
-
     fun testedMultibyteFunctions(): List<String> =
         testedMultibyteFunctions.toList()
+
+    // ==================================================
+    // REGISTRO DAS 6 FUNÇÕES LOCALE
+    // ==================================================
+
+    @Synchronized
+    fun markLocaleFunctionsImplemented(): Int {
+
+        var updated = 0
+
+        for (name in testedLocaleFunctions) {
+
+            identify(name) ?: continue
+
+            val current = find(name) ?: continue
+
+            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
+
+                if (updateStatus(
+                        name,
+                        UcrtFunctionStatus.IMPLEMENTED
+                    )
+                ) {
+                    updated++
+                }
+            }
+        }
+
+        return updated
+    }
+
+    // ==================================================
+    // QUANTIDADE DE FUNÇÕES LOCALE
+    // ==================================================
+
+    fun testedLocaleFunctionsCount(): Int =
+        testedLocaleFunctions.size
+
+    // ==================================================
+    // LISTA DE FUNÇÕES LOCALE
+    // ==================================================
+
+    fun testedLocaleFunctions(): List<String> =
+        testedLocaleFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
