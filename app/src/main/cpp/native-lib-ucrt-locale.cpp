@@ -199,6 +199,7 @@ std::string getLocaleFunctionsReport() {
     std::size_t secondWideWritten =
         std::wcsxfrm(
             secondWideTransformed.data(),
+            secondWide,
             secondWideTransformed.size()
         );
 
