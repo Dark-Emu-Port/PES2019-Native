@@ -237,17 +237,30 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // 7 FUNÇÕES ENVIRONMENT
+    // 4 FUNÇÕES DE AMBIENTE TESTÁVEIS NO ANDROID
     // ==================================================
 
     private val testedEnvironmentFunctions = listOf(
         "getenv",
         "setenv",
         "unsetenv",
-        "putenv",
+        "putenv"
+    )
+
+    // ==================================================
+    // FUNÇÕES DE AMBIENTE MICROSOFT UCRT
+    // ==================================================
+
+    private val microsoftEnvironmentFunctions = setOf(
         "getenv_s",
+        "_getenv_s",
+        "_putenv",
         "_putenv_s",
-        "_dupenv_s"
+        "_dupenv_s",
+        "_wdupenv_s",
+        "_wgetenv",
+        "_wputenv",
+        "_wputenv_s"
     )
 
     // ==================================================
@@ -349,7 +362,8 @@ object UcrtBaseRegistry {
         return when {
             n in memoryFunctions -> "Memória"
 
-            n in testedEnvironmentFunctions ->
+            n in testedEnvironmentFunctions ||
+                n in microsoftEnvironmentFunctions ->
                 "Ambiente"
 
             n in testedCtypeFunctions ->
@@ -939,7 +953,7 @@ object UcrtBaseRegistry {
         testedLocaleFunctions.toList()
 
     // ==================================================
-    // REGISTRO DAS 7 FUNÇÕES ENVIRONMENT
+    // REGISTRO DAS 4 FUNÇÕES DE AMBIENTE
     // ==================================================
 
     @Synchronized
@@ -969,14 +983,14 @@ object UcrtBaseRegistry {
     }
 
     // ==================================================
-    // QUANTIDADE DE FUNÇÕES ENVIRONMENT
+    // QUANTIDADE DE FUNÇÕES DE AMBIENTE
     // ==================================================
 
     fun testedEnvironmentFunctionsCount(): Int =
         testedEnvironmentFunctions.size
 
     // ==================================================
-    // LISTA DE FUNÇÕES ENVIRONMENT
+    // LISTA DE FUNÇÕES DE AMBIENTE
     // ==================================================
 
     fun testedEnvironmentFunctions(): List<String> =
