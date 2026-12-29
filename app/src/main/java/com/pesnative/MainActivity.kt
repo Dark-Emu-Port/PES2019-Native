@@ -325,7 +325,7 @@ class MainActivity : Activity() {
             testUcrtEnvironmentFunctions()
         }
 
-        button("Estatísticas do Registro UCRT")
+        button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
 
