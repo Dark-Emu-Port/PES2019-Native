@@ -90,6 +90,9 @@ object NativeRuntime {
     // WCHAR UCRT - conversão numérica
     private external fun nativeUcrtWcharConvertFunctionsReport(): String
 
+    // MULTIBYTE UCRT
+    private external fun nativeUcrtMultibyteFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -671,6 +674,40 @@ object NativeRuntime {
             "Função JNI do teste de conversão WCHAR UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções de conversão WCHAR UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES MULTIBYTE UCRT
+    // ==================================================
+
+    fun testUcrtMultibyteFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtMultibyteFunctionsReport()
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO")
+
+            if (approved) {
+                UcrtBaseRegistry.markMultibyteFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste MULTIBYTE UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções MULTIBYTE UCRT: ${e.message}"
         }
     }
 
