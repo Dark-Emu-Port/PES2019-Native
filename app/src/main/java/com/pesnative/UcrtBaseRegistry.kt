@@ -1,4 +1,3 @@
-
 package com.pesnative
 
 import java.util.Locale
@@ -379,6 +378,53 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // ERROR
+    // ==================================================
+
+    /*
+     * Funções exercitadas pelo módulo ERROR.
+     *
+     * errno, strerror e perror:
+     * equivalentes POSIX/Bionic.
+     *
+     * As funções com prefixo "_" são exercitadas
+     * pela camada de compatibilidade do projeto.
+     *
+     * Isso não significa implementação da Microsoft UCRT.
+     */
+
+    private val testedErrorFunctions = listOf(
+        "errno",
+        "strerror",
+        "strerror_s",
+        "perror",
+        "_get_errno",
+        "_set_errno",
+        "_get_doserrno",
+        "_set_doserrno"
+    )
+
+    private val microsoftErrorFunctions = setOf(
+        "_get_errno",
+        "_set_errno",
+        "_get_doserrno",
+        "_set_doserrno",
+        "strerror_s"
+    )
+
+    private val errorPrefixes = listOf(
+        "errno",
+        "_errno",
+        "__errno",
+        "_get_errno",
+        "_set_errno",
+        "_get_doserrno",
+        "_set_doserrno",
+        "strerror",
+        "perror"
+    )
+
+    // ==================================================
     // RUNTIME
     // ==================================================
 
@@ -405,6 +451,12 @@ object UcrtBaseRegistry {
         val n = normalize(name)
 
         return when {
+
+            // ERROR precisa vir antes de runtimePrefixes.
+            n in testedErrorFunctions ||
+                n in microsoftErrorFunctions ||
+                errorPrefixes.any { n.startsWith(it) } ->
+                "Error e tratamento de erros"
 
             n in memoryFunctions ->
                 "Memória"
@@ -486,7 +538,8 @@ object UcrtBaseRegistry {
                 category == "Inicialização e runtime" ||
                 category == "Threads e sincronização" ||
                 category == "Arquivos" ||
-                category == "Filesystem POSIX/Bionic" ->
+                category == "Filesystem POSIX/Bionic" ||
+                category == "Error e tratamento de erros" ->
                 UcrtFunctionPriority.HIGH
 
             category == "Matemática" ||
@@ -892,6 +945,22 @@ object UcrtBaseRegistry {
         testedFilesystemFunctions.toList()
 
     // ==================================================
+    // ERROR
+    // ==================================================
+
+    fun markErrorFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedErrorFunctions)
+
+    fun testedErrorFunctionsCount(): Int =
+        testedErrorFunctions.size
+
+    fun testedErrorFunctions(): List<String> =
+        testedErrorFunctions.toList()
+
+    fun microsoftErrorFunctions(): List<String> =
+        microsoftErrorFunctions.toList()
+
+    // ==================================================
     // REMOÇÃO
     // ==================================================
 
@@ -934,6 +1003,9 @@ object UcrtBaseRegistry {
 
         val filesystemImplemented =
             implementedCount(testedFilesystemFunctions)
+
+        val errorImplemented =
+            implementedCount(testedErrorFunctions)
 
         return mapOf(
 
@@ -1003,7 +1075,22 @@ object UcrtBaseRegistry {
             "filesystem_not_tested" to
                 (testedFilesystemFunctions.size - filesystemImplemented),
 
-            "filesystem_microsoft_ucrt_verified" to 0
+            "filesystem_microsoft_ucrt_verified" to 0,
+
+            // ERROR
+
+            "error_total" to testedErrorFunctions.size,
+
+            "error_tested" to errorImplemented,
+
+            "error_implemented" to errorImplemented,
+
+            "error_not_tested" to
+                (testedErrorFunctions.size - errorImplemented),
+
+            // Os wrappers próprios do projeto não são a Microsoft UCRT.
+
+            "error_microsoft_ucrt_verified" to 0
         )
     }
 }
