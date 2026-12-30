@@ -106,6 +106,12 @@ object NativeRuntime {
     private external fun nativeUcrtErrorFunctionsReport(): String
 
     // ==================================================
+    // JNI: SIGNAL UCRT
+    // ==================================================
+
+    private external fun nativeUcrtSignalFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -949,6 +955,68 @@ object NativeRuntime {
             "Permissão negada durante o teste ERROR UCRT: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções ERROR UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES SIGNAL UCRT
+    // ==================================================
+
+    fun testUcrtSignalFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtSignalFunctionsReport()
+
+            /*
+             * O registro só será atualizado quando:
+             *
+             * 1. O relatório indicar APROVADO.
+             * 2. O relatório não indicar REPROVADO.
+             * 3. Os 29 microtestes estiverem aprovados.
+             * 4. O relatório indicar zero falhas.
+             *
+             * A validação depende dos textos produzidos
+             * pelo arquivo native-lib-ucrt-signal.cpp.
+             */
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes aprovados: 29/29",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Falhas: 0",
+                    ignoreCase = true
+                )
+
+            if (approved) {
+                UcrtBaseRegistry.markSignalFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste SIGNAL UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste SIGNAL UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções SIGNAL UCRT: ${e.message}"
         }
     }
 
