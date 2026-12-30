@@ -83,10 +83,11 @@ object NativeRuntime {
     private external fun nativeUcrtLocaleFunctionsReport(): String
     private external fun nativeUcrtEnvironmentFunctionsReport(): String
     private external fun nativeUcrtProcessFunctionsReport(): String
-
-    // NOVO: THREADS UCRT
-
     private external fun nativeUcrtThreadsFunctionsReport(): String
+
+    // NOVO: HEAP UCRT
+
+    private external fun nativeUcrtHeapFunctionsReport(): String
 
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
@@ -735,13 +736,6 @@ object NativeRuntime {
             val report =
                 nativeUcrtProcessFunctionsReport()
 
-            // Só registra _getpid quando o relatório
-            // confirma a aprovação da função testada.
-            //
-            // O teste nativo usa getpid() do Android Bionic
-            // como equivalência funcional. Isso não comprova
-            // substituição da Microsoft UCRT.
-
             val approved =
                 report.contains("RESULTADO: APROVADO") &&
                 !report.contains("RESULTADO: REPROVADO") &&
@@ -761,7 +755,7 @@ object NativeRuntime {
     }
 
     // ==================================================
-    // NOVO: TESTE DAS FUNÇÕES THREADS UCRT
+    // TESTE DAS FUNÇÕES THREADS UCRT
     // ==================================================
 
     fun testUcrtThreadsFunctions(): String {
@@ -776,9 +770,6 @@ object NativeRuntime {
 
             val report =
                 nativeUcrtThreadsFunctionsReport()
-
-            // Confirma que os quatro testes equivalentes
-            // foram aprovados antes de atualizar o registro.
 
             val approved =
                 report.contains("RESULTADO: APROVADO") &&
@@ -797,6 +788,48 @@ object NativeRuntime {
             "Função JNI do teste THREADS UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções THREADS UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // NOVO: TESTE DAS FUNÇÕES HEAP UCRT
+    // ==================================================
+
+    fun testUcrtHeapFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtHeapFunctionsReport()
+
+            // Confirma os cinco testes de heap.
+            // Só atualiza o registro se todos forem aprovados.
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO") &&
+                report.contains(
+                    "Comportamentos equivalentes verificados: 5"
+                ) &&
+                report.contains("Aprovados: 5") &&
+                report.contains("Falhas: 0")
+
+            if (approved) {
+                UcrtBaseRegistry.markHeapFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste HEAP UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções HEAP UCRT: ${e.message}"
         }
     }
 
