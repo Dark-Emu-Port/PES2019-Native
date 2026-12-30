@@ -1,3 +1,4 @@
+
 package com.pesnative
 
 import java.util.Locale
@@ -36,10 +37,6 @@ object UcrtBaseRegistry {
     // HEAP
     // ==================================================
 
-    // Funções verificadas nos testes nativos.
-    // Utilizam equivalentes do runtime Android.
-    // Não representam substituição da Microsoft UCRT.
-
     private val testedHeapFunctions = listOf(
         "malloc",
         "calloc",
@@ -48,7 +45,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // FUNÇÕES DE STRINGS
+    // STRINGS
     // ==================================================
 
     private val stringPrefixes = listOf(
@@ -355,6 +352,33 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // FILESYSTEM POSIX / BIONIC
+    // ==================================================
+
+    /*
+     * Equivalentes efetivamente exercitados pelo teste nativo.
+     * Não são declarações de implementação da Microsoft UCRT.
+     */
+
+    private val testedFilesystemFunctions = listOf(
+        "mkdir",
+        "rmdir",
+        "open",
+        "close",
+        "read",
+        "write",
+        "lseek",
+        "stat",
+        "access",
+        "rename",
+        "unlink",
+        "getcwd",
+        "opendir",
+        "readdir",
+        "closedir"
+    )
+
+    // ==================================================
     // RUNTIME
     // ==================================================
 
@@ -419,6 +443,9 @@ object UcrtBaseRegistry {
             n in mathFunctions ->
                 "Matemática"
 
+            n in testedFilesystemFunctions ->
+                "Filesystem POSIX/Bionic"
+
             stdioPrefixes.any { n.startsWith(it) } ->
                 "Entrada e saída formatada"
 
@@ -458,7 +485,8 @@ object UcrtBaseRegistry {
             category == "Memória" ||
                 category == "Inicialização e runtime" ||
                 category == "Threads e sincronização" ||
-                category == "Arquivos" ->
+                category == "Arquivos" ||
+                category == "Filesystem POSIX/Bionic" ->
                 UcrtFunctionPriority.HIGH
 
             category == "Matemática" ||
@@ -851,6 +879,19 @@ object UcrtBaseRegistry {
         microsoftThreadsFunctions.toList()
 
     // ==================================================
+    // FILESYSTEM
+    // ==================================================
+
+    fun markFilesystemFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedFilesystemFunctions)
+
+    fun testedFilesystemFunctionsCount(): Int =
+        testedFilesystemFunctions.size
+
+    fun testedFilesystemFunctions(): List<String> =
+        testedFilesystemFunctions.toList()
+
+    // ==================================================
     // REMOÇÃO
     // ==================================================
 
@@ -876,35 +917,23 @@ object UcrtBaseRegistry {
 
         val values = functions.values
 
-        // HEAP: funções efetivamente marcadas como implementadas.
+        fun implementedCount(names: List<String>): Int =
+            values.count {
+                normalize(it.name) in names &&
+                    it.status == UcrtFunctionStatus.IMPLEMENTED
+            }
 
-        val heapImplemented = values.count {
-            normalize(it.name) in testedHeapFunctions &&
-                it.status == UcrtFunctionStatus.IMPLEMENTED
-        }
+        val heapImplemented =
+            implementedCount(testedHeapFunctions)
 
-        val heapTotal = testedHeapFunctions.size
-        val heapTested = heapImplemented
+        val processImplemented =
+            implementedCount(testedProcessFunctions)
 
-        // PROCESS: teste equivalente de _getpid.
+        val threadsImplemented =
+            implementedCount(testedThreadsFunctions)
 
-        val processImplemented = values.count {
-            normalize(it.name) in testedProcessFunctions &&
-                it.status == UcrtFunctionStatus.IMPLEMENTED
-        }
-
-        val processTotal = microsoftProcessFunctions.size
-        val processTested = processImplemented
-
-        // THREADS: equivalências verificadas com C++17.
-
-        val threadsImplemented = values.count {
-            normalize(it.name) in testedThreadsFunctions &&
-                it.status == UcrtFunctionStatus.IMPLEMENTED
-        }
-
-        val threadsTotal = microsoftThreadsFunctions.size
-        val threadsTested = threadsImplemented
+        val filesystemImplemented =
+            implementedCount(testedFilesystemFunctions)
 
         return mapOf(
 
@@ -934,45 +963,47 @@ object UcrtBaseRegistry {
                 it.priority == UcrtFunctionPriority.HIGH
             },
 
-            // ESTATÍSTICAS HEAP
+            // HEAP
 
-            "heap_total" to heapTotal,
-
-            "heap_tested" to heapTested,
-
+            "heap_total" to testedHeapFunctions.size,
+            "heap_tested" to heapImplemented,
             "heap_implemented" to heapImplemented,
-
             "heap_not_tested" to
-                (heapTotal - heapTested),
+                (testedHeapFunctions.size - heapImplemented),
 
-            // ESTATÍSTICAS PROCESS UCRT
+            // PROCESS
 
-            "process_total" to processTotal,
-
-            "process_tested" to processTested,
-
+            "process_total" to microsoftProcessFunctions.size,
+            "process_tested" to processImplemented,
             "process_implemented" to processImplemented,
-
             "process_not_tested" to
-                (processTotal - processTested),
+                (microsoftProcessFunctions.size - processImplemented),
 
-            // ESTATÍSTICAS THREADS
+            // THREADS
 
-            "threads_total" to threadsTotal,
-
-            "threads_tested" to threadsTested,
-
+            "threads_total" to microsoftThreadsFunctions.size,
+            "threads_tested" to threadsImplemented,
             "threads_implemented" to threadsImplemented,
-
             "threads_not_tested" to
-                (threadsTotal - threadsTested),
-
-            // EQUIVALÊNCIAS C++17 VERIFICADAS
+                (microsoftThreadsFunctions.size - threadsImplemented),
 
             "threads_equivalent_total" to
                 testedThreadsFunctions.size,
 
-            "threads_microsoft_ucrt_verified" to 0
+            "threads_microsoft_ucrt_verified" to 0,
+
+            // FILESYSTEM POSIX/BIONIC
+
+            "filesystem_total" to testedFilesystemFunctions.size,
+
+            "filesystem_tested" to filesystemImplemented,
+
+            "filesystem_implemented" to filesystemImplemented,
+
+            "filesystem_not_tested" to
+                (testedFilesystemFunctions.size - filesystemImplemented),
+
+            "filesystem_microsoft_ucrt_verified" to 0
         )
     }
 }
