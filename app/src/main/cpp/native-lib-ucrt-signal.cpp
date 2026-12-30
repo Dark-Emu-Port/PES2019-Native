@@ -158,8 +158,10 @@ std::string runSignalTests() {
             invalid_delete == -1 && errno == EINVAL);
 
     // ------------------------------------------------------------
-    // POSIX/Bionic: sigaction() com SIGUSR1. O sinal é gerado somente
-    // depois da instalação do handler temporário.
+    // POSIX/Bionic: sigaction() com SIGUSR1.
+    // O teste bloqueia temporariamente SIGUSR1, verifica se já existe
+    // sinal pendente, instala o handler e só então libera o sinal para
+    // a thread atual. Isso evita depender da máscara herdada pela thread.
     // ------------------------------------------------------------
     struct sigaction action {};
     struct sigaction previous_action {};
@@ -168,16 +170,76 @@ std::string runSignalTests() {
     (void)::sigemptyset(&action.sa_mask);
     g_sigaction_handler_calls = 0;
 
+    sigset_t sigusr1_set;
+    sigset_t previous_sigusr1_mask;
+    sigset_t delivery_mask;
+    sigset_t pending_before_action;
+
+    const bool sigusr1_set_ready =
+        ::sigemptyset(&sigusr1_set) == 0 &&
+        ::sigaddset(&sigusr1_set, SIGUSR1) == 0;
+
+    const int block_sigusr1_result = sigusr1_set_ready
+        ? ::pthread_sigmask(
+              SIG_BLOCK,
+              &sigusr1_set,
+              &previous_sigusr1_mask)
+        : EINVAL;
+    const bool sigusr1_temporarily_blocked =
+        block_sigusr1_result == 0;
+
+    const bool pending_query_ok =
+        sigusr1_temporarily_blocked &&
+        ::sigpending(&pending_before_action) == 0;
+    const bool sigusr1_was_already_pending =
+        pending_query_ok &&
+        ::sigismember(&pending_before_action, SIGUSR1) == 1;
+
     const bool action_installed =
+        sigusr1_temporarily_blocked &&
+        pending_query_ok &&
+        !sigusr1_was_already_pending &&
         ::sigaction(SIGUSR1, &action, &previous_action) == 0;
-    if (action_installed) restore.saveSigaction(SIGUSR1, previous_action);
+
+    if (action_installed) {
+        restore.saveSigaction(SIGUSR1, previous_action);
+    }
     t.check("sigaction instala handler temporario", action_installed);
 
-    const int sigaction_raise_result = action_installed ? ::raise(SIGUSR1) : -1;
-    t.check("raise(SIGUSR1) retorna zero com sigaction", 
-            action_installed && sigaction_raise_result == 0);
+    // Copia a máscara original e remove somente SIGUSR1. Os demais sinais
+    // permanecem exatamente como estavam antes do teste.
+    bool delivery_mask_ready = false;
+    if (action_installed) {
+        delivery_mask = previous_sigusr1_mask;
+        delivery_mask_ready = ::sigdelset(&delivery_mask, SIGUSR1) == 0;
+    }
+
+    const int delivery_mask_result = delivery_mask_ready
+        ? ::pthread_sigmask(SIG_SETMASK, &delivery_mask, nullptr)
+        : EINVAL;
+
+    const bool sigusr1_ready_for_raise =
+        action_installed && delivery_mask_result == 0;
+
+    const int sigaction_raise_result =
+        sigusr1_ready_for_raise ? ::raise(SIGUSR1) : -1;
+
+    t.check("raise(SIGUSR1) retorna zero com sigaction",
+            sigusr1_ready_for_raise && sigaction_raise_result == 0);
+
     t.check("sigaction handler recebe SIGUSR1",
+            sigusr1_ready_for_raise &&
+            sigaction_raise_result == 0 &&
             g_sigaction_handler_calls == 1);
+
+    // Restaura a máscara original da thread mesmo quando a instalação ou
+    // a entrega do sinal falha. O guard também mantém a restauração geral.
+    if (sigusr1_temporarily_blocked) {
+        (void)::pthread_sigmask(
+            SIG_SETMASK,
+            &previous_sigusr1_mask,
+            nullptr);
+    }
 
     // ------------------------------------------------------------
     // POSIX/Bionic: sigprocmask e sigpending. Bloqueamos SIGUSR2, mas
