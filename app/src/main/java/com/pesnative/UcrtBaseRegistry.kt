@@ -354,11 +354,6 @@ object UcrtBaseRegistry {
     // FILESYSTEM POSIX / BIONIC
     // ==================================================
 
-    /*
-     * Equivalentes efetivamente exercitados pelo teste nativo.
-     * Não são declarações de implementação da Microsoft UCRT.
-     */
-
     private val testedFilesystemFunctions = listOf(
         "mkdir",
         "rmdir",
@@ -380,18 +375,6 @@ object UcrtBaseRegistry {
     // ==================================================
     // ERROR
     // ==================================================
-
-    /*
-     * Funções exercitadas pelo módulo ERROR.
-     *
-     * errno, strerror e perror:
-     * equivalentes POSIX/Bionic.
-     *
-     * As funções com prefixo "_" são exercitadas
-     * pela camada de compatibilidade do projeto.
-     *
-     * Isso não significa implementação da Microsoft UCRT.
-     */
 
     private val testedErrorFunctions = listOf(
         "errno",
@@ -425,6 +408,54 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // SIGNAL
+    // ==================================================
+
+    /*
+     * APIs C exercitadas pelo módulo SIGNAL.
+     *
+     * signal() e raise() são APIs da biblioteca C.
+     * O teste Android utiliza a implementação disponível
+     * no ambiente Bionic.
+     *
+     * Não declarar que a implementação Microsoft UCRT
+     * foi verificada apenas por esses testes.
+     */
+
+    private val testedSignalFunctions = listOf(
+        "signal",
+        "raise"
+    )
+
+    private val microsoftSignalFunctions = setOf(
+        "signal",
+        "raise"
+    )
+
+    /*
+     * APIs POSIX/Bionic auxiliares.
+     * São contabilizadas separadamente das APIs C.
+     */
+
+    private val testedPosixSignalFunctions = listOf(
+        "sigaction",
+        "sigemptyset",
+        "sigfillset",
+        "sigaddset",
+        "sigdelset",
+        "sigismember",
+        "sigprocmask",
+        "sigpending",
+        "pthread_sigmask"
+    )
+
+    private val signalPrefixes = listOf(
+        "signal",
+        "raise",
+        "_signal"
+    )
+
+    // ==================================================
     // RUNTIME
     // ==================================================
 
@@ -452,7 +483,16 @@ object UcrtBaseRegistry {
 
         return when {
 
-            // ERROR precisa vir antes de runtimePrefixes.
+            // SIGNAL antes das classificações genéricas.
+            n in testedSignalFunctions ||
+                n in microsoftSignalFunctions ||
+                signalPrefixes.any { n.startsWith(it) } ->
+                "Sinais e tratamento de sinais"
+
+            n in testedPosixSignalFunctions ->
+                "Sinais POSIX/Bionic"
+
+            // ERROR antes de runtimePrefixes.
             n in testedErrorFunctions ||
                 n in microsoftErrorFunctions ||
                 errorPrefixes.any { n.startsWith(it) } ->
@@ -539,7 +579,9 @@ object UcrtBaseRegistry {
                 category == "Threads e sincronização" ||
                 category == "Arquivos" ||
                 category == "Filesystem POSIX/Bionic" ||
-                category == "Error e tratamento de erros" ->
+                category == "Error e tratamento de erros" ||
+                category == "Sinais e tratamento de sinais" ||
+                category == "Sinais POSIX/Bionic" ->
                 UcrtFunctionPriority.HIGH
 
             category == "Matemática" ||
@@ -961,6 +1003,28 @@ object UcrtBaseRegistry {
         microsoftErrorFunctions.toList()
 
     // ==================================================
+    // SIGNAL
+    // ==================================================
+
+    fun markSignalFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedSignalFunctions)
+
+    fun testedSignalFunctionsCount(): Int =
+        testedSignalFunctions.size
+
+    fun testedSignalFunctions(): List<String> =
+        testedSignalFunctions.toList()
+
+    fun microsoftSignalFunctions(): List<String> =
+        microsoftSignalFunctions.toList()
+
+    fun testedPosixSignalFunctionsCount(): Int =
+        testedPosixSignalFunctions.size
+
+    fun testedPosixSignalFunctions(): List<String> =
+        testedPosixSignalFunctions.toList()
+
+    // ==================================================
     // REMOÇÃO
     // ==================================================
 
@@ -1006,6 +1070,12 @@ object UcrtBaseRegistry {
 
         val errorImplemented =
             implementedCount(testedErrorFunctions)
+
+        val signalImplemented =
+            implementedCount(testedSignalFunctions)
+
+        val posixSignalImplemented =
+            implementedCount(testedPosixSignalFunctions)
 
         return mapOf(
 
@@ -1088,9 +1158,40 @@ object UcrtBaseRegistry {
             "error_not_tested" to
                 (testedErrorFunctions.size - errorImplemented),
 
-            // Os wrappers próprios do projeto não são a Microsoft UCRT.
+            "error_microsoft_ucrt_verified" to 0,
 
-            "error_microsoft_ucrt_verified" to 0
+            // SIGNAL - APIs C
+
+            "signal_total" to testedSignalFunctions.size,
+
+            "signal_tested" to signalImplemented,
+
+            "signal_implemented" to signalImplemented,
+
+            "signal_not_tested" to
+                (testedSignalFunctions.size - signalImplemented),
+
+            "signal_microsoft_ucrt_total" to
+                microsoftSignalFunctions.size,
+
+            "signal_microsoft_ucrt_verified" to 0,
+
+            // SIGNAL - POSIX/BIONIC
+
+            "signal_posix_total" to
+                testedPosixSignalFunctions.size,
+
+            "signal_posix_tested" to
+                posixSignalImplemented,
+
+            "signal_posix_implemented" to
+                posixSignalImplemented,
+
+            "signal_posix_not_tested" to
+                (testedPosixSignalFunctions.size -
+                    posixSignalImplemented),
+
+            "signal_posix_microsoft_ucrt_verified" to 0
         )
     }
 }
