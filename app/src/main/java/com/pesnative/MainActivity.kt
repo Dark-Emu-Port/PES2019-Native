@@ -285,6 +285,10 @@ class MainActivity : Activity() {
             testUcrtMemoryFunctions()
         }
 
+        button("Testar funções HEAP UCRT") {
+            testUcrtHeapFunctions()
+        }
+
         button("Testar funções de Strings UCRT") {
             testUcrtStringFunctions()
         }
@@ -5925,6 +5929,68 @@ class MainActivity : Activity() {
                 showReport(
                     if (approved) "Funções de memória UCRT aprovadas"
                     else "Resultado do teste de memória UCRT",
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES HEAP UCRT
+    // ==========================================
+
+    private fun testUcrtHeapFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Teste das funções HEAP UCRT",
+            "Validando malloc, calloc, realloc e free " +
+                "na camada de gerenciamento de memória nativa."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtHeapFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES HEAP UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha durante o teste: " +
+                    "${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNÇÕES HEAP UCRT\n" +
+                    "========================================\n\n" +
+                    "Falha JNI: " +
+                    "${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains(
+                        "RESULTADO: APROVADO",
+                        ignoreCase = true
+                    ) &&
+                    !report.contains(
+                        "RESULTADO: REPROVADO",
+                        ignoreCase = true
+                    )
+
+                if (approved) {
+                    UcrtBaseRegistry.markHeapFunctionsImplemented()
+                }
+
+                showReport(
+                    if (approved) {
+                        "Funções HEAP UCRT aprovadas"
+                    } else {
+                        "Resultado do teste HEAP UCRT"
+                    },
                     report,
                     false
                 )
