@@ -84,6 +84,10 @@ object NativeRuntime {
     private external fun nativeUcrtEnvironmentFunctionsReport(): String
     private external fun nativeUcrtProcessFunctionsReport(): String
 
+    // NOVO: THREADS UCRT
+
+    private external fun nativeUcrtThreadsFunctionsReport(): String
+
     // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
@@ -753,6 +757,46 @@ object NativeRuntime {
             "Função JNI do teste PROCESS UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções PROCESS UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // NOVO: TESTE DAS FUNÇÕES THREADS UCRT
+    // ==================================================
+
+    fun testUcrtThreadsFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtThreadsFunctionsReport()
+
+            // Confirma que os quatro testes equivalentes
+            // foram aprovados antes de atualizar o registro.
+
+            val approved =
+                report.contains("RESULTADO: APROVADO") &&
+                !report.contains("RESULTADO: REPROVADO") &&
+                report.contains("Funcoes equivalentes verificadas: 4") &&
+                report.contains("Aprovadas: 4") &&
+                report.contains("Falhas: 0")
+
+            if (approved) {
+                UcrtBaseRegistry.markThreadsFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste THREADS UCRT indisponível: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções THREADS UCRT: ${e.message}"
         }
     }
 
