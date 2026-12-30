@@ -314,6 +314,42 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // THREADS
+    // ==================================================
+
+    // Os testes utilizam equivalências funcionais
+    // implementadas com C++17:
+    // std::thread, std::mutex e std::atomic.
+    //
+    // Não representam a implementação original
+    // das funções da Microsoft UCRT.
+
+    private val testedThreadsFunctions = listOf(
+        "_beginthread",
+        "_beginthreadex",
+        "_endthread",
+        "_endthreadex"
+    )
+
+    private val microsoftThreadsFunctions = setOf(
+        "_beginthread",
+        "_beginthreadex",
+        "_endthread",
+        "_endthreadex",
+        "_getptd",
+        "_getptd_noexit"
+    )
+
+    private val threadsPrefixes = listOf(
+        "_beginthread",
+        "_endthread",
+        "_getptd",
+        "_lock",
+        "_unlock",
+        "_mtx"
+    )
+
+    // ==================================================
     // RUNTIME
     // ==================================================
 
@@ -387,15 +423,11 @@ object UcrtBaseRegistry {
             runtimePrefixes.any { n.startsWith(it) } ->
                 "Inicialização e runtime"
 
+            threadsPrefixes.any { n.startsWith(it) } ->
+                "Threads e sincronização"
+
             stringPrefixes.any { n.startsWith(it) } ->
                 "Strings e caracteres"
-
-            n.startsWith("_lock") ||
-                n.startsWith("_unlock") ||
-                n.startsWith("_mtx") ||
-                n.startsWith("_beginthread") ||
-                n.startsWith("_endthread") ->
-                "Threads e sincronização"
 
             else ->
                 "Outras"
@@ -785,6 +817,22 @@ object UcrtBaseRegistry {
         microsoftProcessFunctions.toList()
 
     // ==================================================
+    // THREADS
+    // ==================================================
+
+    fun markThreadsFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedThreadsFunctions)
+
+    fun testedThreadsFunctionsCount(): Int =
+        testedThreadsFunctions.size
+
+    fun testedThreadsFunctions(): List<String> =
+        testedThreadsFunctions.toList()
+
+    fun microsoftThreadsFunctions(): List<String> =
+        microsoftThreadsFunctions.toList()
+
+    // ==================================================
     // REMOÇÃO
     // ==================================================
 
@@ -817,6 +865,14 @@ object UcrtBaseRegistry {
 
         val processTotal = microsoftProcessFunctions.size
         val processTested = testedProcessFunctions.size
+
+        val threadsImplemented = values.count {
+            normalize(it.name) in testedThreadsFunctions &&
+                it.status == UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val threadsTotal = microsoftThreadsFunctions.size
+        val threadsTested = testedThreadsFunctions.size
 
         return mapOf(
             "total" to values.size,
@@ -854,7 +910,18 @@ object UcrtBaseRegistry {
             "process_implemented" to processImplemented,
 
             "process_not_tested" to
-                (processTotal - processTested)
+                (processTotal - processTested),
+
+            // ESTATÍSTICAS THREADS UCRT
+
+            "threads_total" to threadsTotal,
+
+            "threads_tested" to threadsTested,
+
+            "threads_implemented" to threadsImplemented,
+
+            "threads_not_tested" to
+                (threadsTotal - threadsTested)
         )
     }
 }
