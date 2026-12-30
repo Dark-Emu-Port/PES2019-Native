@@ -9,13 +9,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(
     pesnative
     SHARED
+
+    # Runtime principal
     native-lib.cpp
+
+    # Tradutor ARM64
     Arm64Translator.cpp
     TranslatorTest.cpp
+
+    # Decoder x64
     X64Decoder.cpp
+
+    # Compatibilidade de memória Windows
     WindowsMemoryCompat.cpp
+
+    # Carregador PE
     PeLoader.cpp
     PeSession.cpp
+
+    # Testes UCRT
     native-lib-ucrt-ctype.cpp
     native-lib-ucrt-wctype.cpp
     native-lib-ucrt-wchar.cpp
@@ -26,7 +38,7 @@ add_library(
     native-lib-ucrt-process.cpp
     native-lib-ucrt-threads.cpp
 
-    # FILESYSTEM UCRT - testes isolados no cache privado
+    # FILESYSTEM UCRT - equivalentes POSIX/Bionic
     native-lib-ucrt-filesystem.cpp
 )
 
@@ -36,7 +48,10 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-find_library(android-log-lib log)
+find_library(
+    android-log-lib
+    log
+)
 
 target_link_libraries(
     pesnative
@@ -61,11 +76,6 @@ target_compile_definitions(
     PESNATIVE_UCRT_FILESYSTEM=1
 )
 
-
-# ==================================================
-# INFORMACOES DE CONFIGURACAO
-# ==================================================
-
 message(STATUS "========================================")
 message(STATUS "PES 2019 NATIVE")
 message(STATUS "Configuracao CMake")
@@ -76,6 +86,7 @@ message(STATUS "Linguagem: C++")
 message(STATUS "Padrao: C++17")
 message(STATUS "Arquitetura Android: ARM64")
 message(STATUS "Testes UCRT: Habilitados")
+
 message(STATUS "Tradutor ARM64: Incluido")
 message(STATUS "Decoder x64: Incluido")
 message(STATUS "Carregador PE: Incluido")
@@ -90,7 +101,8 @@ message(STATUS "Testes LOCALE: Incluidos")
 message(STATUS "Testes ENVIRONMENT: Incluidos")
 message(STATUS "Testes PROCESS: Incluidos")
 message(STATUS "Testes THREADS: Incluidos")
-message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 message(STATUS "Testes FILESYSTEM: Incluidos")
+
+message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 
 message(STATUS "========================================")
