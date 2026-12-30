@@ -317,19 +317,21 @@ object UcrtBaseRegistry {
     // THREADS
     // ==================================================
 
-    // Os testes utilizam equivalências funcionais
-    // implementadas com C++17:
+    // Equivalências funcionais verificadas utilizando:
     // std::thread, std::mutex e std::atomic.
     //
-    // Não representam a implementação original
-    // das funções da Microsoft UCRT.
+    // Não representam implementação das funções
+    // originais da Microsoft UCRT.
 
     private val testedThreadsFunctions = listOf(
-        "_beginthread",
-        "_beginthreadex",
-        "_endthread",
-        "_endthreadex"
+        "std::thread",
+        "std::mutex",
+        "std::atomic",
+        "cooperative_thread_stop"
     )
+
+    // Funções e símbolos conhecidos da Microsoft UCRT.
+    // A presença nesta lista não significa implementação.
 
     private val microsoftThreadsFunctions = setOf(
         "_beginthread",
@@ -346,7 +348,11 @@ object UcrtBaseRegistry {
         "_getptd",
         "_lock",
         "_unlock",
-        "_mtx"
+        "_mtx",
+        "std::thread",
+        "std::mutex",
+        "std::atomic",
+        "cooperative_thread_stop"
     )
 
     // ==================================================
@@ -912,7 +918,7 @@ object UcrtBaseRegistry {
             "process_not_tested" to
                 (processTotal - processTested),
 
-            // ESTATÍSTICAS THREADS UCRT
+            // ESTATÍSTICAS THREADS
 
             "threads_total" to threadsTotal,
 
@@ -921,7 +927,14 @@ object UcrtBaseRegistry {
             "threads_implemented" to threadsImplemented,
 
             "threads_not_tested" to
-                (threadsTotal - threadsTested)
+                (threadsTotal - threadsTested),
+
+            // EQUIVALÊNCIAS C++17 VERIFICADAS
+
+            "threads_equivalent_total" to
+                testedThreadsFunctions.size,
+
+            "threads_microsoft_ucrt_verified" to 0
         )
     }
 }
