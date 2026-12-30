@@ -983,6 +983,9 @@ object NativeRuntime {
              * 3. Os 29 microtestes estiverem aprovados.
              * 4. O relatório indicar zero falhas.
              *
+             * As APIs C e os recursos POSIX/Bionic
+             * são registrados separadamente.
+             *
              * A validação depende dos textos produzidos
              * pelo arquivo native-lib-ucrt-signal.cpp.
              */
@@ -1006,7 +1009,16 @@ object NativeRuntime {
                 )
 
             if (approved) {
+
+                // Registra as duas APIs C de compatibilidade:
+                // signal e raise.
                 UcrtBaseRegistry.markSignalFunctionsImplemented()
+
+                // Registra os nove recursos POSIX/Bionic:
+                // sigaction, sigemptyset, sigfillset,
+                // sigaddset, sigdelset, sigismember,
+                // sigprocmask, sigpending e pthread_sigmask.
+                UcrtBaseRegistry.markPosixSignalFunctionsImplemented()
             }
 
             report
