@@ -92,6 +92,14 @@ object NativeRuntime {
     private external fun nativeUcrtHeapFunctionsReport(): String
 
     // ==================================================
+    // JNI: FILESYSTEM UCRT
+    // ==================================================
+
+    private external fun nativeUcrtFilesystemFunctionsReport(
+        cacheDirectory: String
+    ): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -839,6 +847,56 @@ object NativeRuntime {
             "Função JNI do teste HEAP UCRT indisponível: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções HEAP UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES FILESYSTEM UCRT
+    // ==================================================
+
+    fun testUcrtFilesystemFunctions(
+        cacheDirectory: String
+    ): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        if (cacheDirectory.isBlank()) {
+            return "Diretório de cache inválido."
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtFilesystemFunctionsReport(
+                    cacheDirectory
+                )
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                )
+
+            if (approved) {
+                UcrtBaseRegistry.markFilesystemFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste FILESYSTEM UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste FILESYSTEM UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções FILESYSTEM UCRT: ${e.message}"
         }
     }
 
