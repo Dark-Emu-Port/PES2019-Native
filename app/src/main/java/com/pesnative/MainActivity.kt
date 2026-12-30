@@ -337,6 +337,10 @@ class MainActivity : Activity() {
             testUcrtThreadsFunctions()
         }
 
+        button("Testar funções FILESYSTEM UCRT") {
+            testUcrtFilesystemFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6605,6 +6609,50 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES FILESYSTEM UCRT
+    // ==========================================
+
+    private fun testUcrtFilesystemFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções FILESYSTEM UCRT",
+            "Testando arquivos, diretórios, leitura, gravação, " +
+                "metadados, operações inválidas e limpeza isolada."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtFilesystemFunctions(
+                    cacheDir.absolutePath
+                )
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNCOES FILESYSTEM UCRT\n" +
+                    "ERRO: ${e.message}\nRESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", true) &&
+                    !report.contains("RESULTADO: REPROVADO", true)
+
+                showReport(
+                    if (approved) {
+                        "Funções FILESYSTEM UCRT aprovadas"
+                    } else {
+                        "Resultado do teste FILESYSTEM UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -6633,6 +6681,9 @@ class MainActivity : Activity() {
             UcrtBaseRegistry.testedWcharConvertFunctions()
         val testedMultibyteFunctions =
             UcrtBaseRegistry.testedMultibyteFunctions()
+
+        val testedFilesystemFunctions =
+            UcrtBaseRegistry.testedFilesystemFunctions()
 
         val implementedStringCount = testedStringFunctions.count { name ->
             UcrtBaseRegistry.find(name)?.status ==
@@ -6699,6 +6750,15 @@ class MainActivity : Activity() {
             testedWcharConvertFunctions.size - implementedWcharConvertCount
         val pendingMultibyteCount =
             testedMultibyteFunctions.size - implementedMultibyteCount
+
+        val implementedFilesystemCount =
+            testedFilesystemFunctions.count { name ->
+                UcrtBaseRegistry.find(name)?.status ==
+                    UcrtFunctionStatus.IMPLEMENTED
+            }
+
+        val pendingFilesystemCount =
+            testedFilesystemFunctions.size - implementedFilesystemCount
 
         val statistics = UcrtBaseRegistry.statistics()
 
@@ -6897,12 +6957,31 @@ class MainActivity : Activity() {
                 "RESULTADO MULTIBYTE: " +
                     if (pendingMultibyteCount == 0) "APROVADO" else "PENDENTE"
             )
+
+            appendLine()
+            appendLine("FUNCOES FILESYSTEM")
+            appendLine("----------------------------------------")
+            appendLine("Funcoes mapeadas/testadas: ${testedFilesystemFunctions.size}")
+            appendLine("IMPLEMENTED: $implementedFilesystemCount")
+            appendLine("PENDENTES: $pendingFilesystemCount")
+            appendLine()
+            appendLine("STATUS INDIVIDUAL - FILESYSTEM")
+            appendLine("----------------------------------------")
+            testedFilesystemFunctions.forEach { name ->
+                val status = UcrtBaseRegistry.find(name)
+                    ?.status?.name ?: "NAO REGISTRADA"
+                appendLine("$name: $status")
+            }
+            appendLine(
+                "RESULTADO FILESYSTEM: " +
+                    if (pendingFilesystemCount == 0) "APROVADO" else "PENDENTE"
+            )
             appendLine("========================================")
             appendLine()
             appendLine("Nota: status do registro Kotlin em memoria.")
             appendLine("O teste nativo nao foi executado novamente.")
             appendLine("As funcoes de entrada e saida, matematicas, data/hora, CTYPE, WCTYPE, WCHAR,")
-            appendLine("conversao numerica WCHAR e MULTIBYTE so sao marcadas apos a aprovacao dos testes nativos.")
+            appendLine("conversao numerica WCHAR, MULTIBYTE e FILESYSTEM so sao marcadas apos a aprovacao dos testes nativos.")
         }
 
         showReport(
