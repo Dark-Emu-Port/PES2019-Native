@@ -100,6 +100,12 @@ object NativeRuntime {
     ): String
 
     // ==================================================
+    // JNI: ERROR UCRT
+    // ==================================================
+
+    private external fun nativeUcrtErrorFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -897,6 +903,52 @@ object NativeRuntime {
             "Permissão negada durante o teste FILESYSTEM UCRT: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções FILESYSTEM UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES ERROR UCRT
+    // ==================================================
+
+    fun testUcrtErrorFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtErrorFunctionsReport()
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Falhas: 0",
+                    ignoreCase = true
+                )
+
+            if (approved) {
+                UcrtBaseRegistry.markErrorFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste ERROR UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste ERROR UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções ERROR UCRT: ${e.message}"
         }
     }
 
