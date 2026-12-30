@@ -97,6 +97,12 @@ add_library(
     # --------------------------------------------------
 
     native-lib-ucrt-process.cpp
+
+    # --------------------------------------------------
+    # TESTES UCRT - THREADS
+    # --------------------------------------------------
+
+    native-lib-ucrt-threads.cpp
 )
 
 # ==================================================
@@ -147,6 +153,7 @@ target_compile_definitions(
 
     PESNATIVE_ANDROID=1
     PESNATIVE_UCRT_TESTS=1
+    PESNATIVE_UCRT_THREADS=1
 )
 
 # ==================================================
@@ -167,6 +174,7 @@ message(STATUS "Tradutor ARM64: Incluido")
 message(STATUS "Decoder x64: Incluido")
 message(STATUS "Carregador PE: Incluido")
 message(STATUS "Compatibilidade de memoria: Incluida")
+
 message(STATUS "Testes CTYPE: Incluidos")
 message(STATUS "Testes WCTYPE: Incluidos")
 message(STATUS "Testes WCHAR: Incluidos")
@@ -175,5 +183,6 @@ message(STATUS "Conversao MULTIBYTE: Incluida")
 message(STATUS "Testes LOCALE: Incluidos")
 message(STATUS "Testes ENVIRONMENT: Incluidos")
 message(STATUS "Testes PROCESS: Incluidos")
+message(STATUS "Testes THREADS: Incluidos")
 
 message(STATUS "========================================")
