@@ -1636,6 +1636,61 @@ Java_com_pesnative_NativeRuntime_nativeUcrtMemoryFunctionsReport(
 }
 
 // ==================================================
+// JNI: RELATORIO DAS FUNCOES HEAP UCRT
+// ==================================================
+// Reutiliza o teste isolado ja existente de malloc/calloc/
+// realloc/free. Nao cria um segundo teste nem altera o registro.
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_pesnative_NativeRuntime_nativeUcrtHeapFunctionsReport(
+        JNIEnv* env, jobject) {
+
+    try {
+        std::string report = runUcrtMemoryFunctionsTest();
+
+        const std::string oldTitle =
+                "TESTE DAS FUNCOES DE MEMORIA UCRT";
+        const std::string newTitle =
+                "TESTE DAS FUNCOES HEAP UCRT";
+
+        const std::size_t titlePosition = report.find(oldTitle);
+        if (titlePosition != std::string::npos) {
+            report.replace(
+                    titlePosition,
+                    oldTitle.size(),
+                    newTitle
+            );
+        }
+
+        const std::string oldScope =
+                "Escopo: funcoes locais de memoria";
+        const std::string newScope =
+                "Escopo: malloc, calloc, realloc e free locais";
+
+        const std::size_t scopePosition = report.find(oldScope);
+        if (scopePosition != std::string::npos) {
+            report.replace(
+                    scopePosition,
+                    oldScope.size(),
+                    newScope
+            );
+        }
+
+        return env->NewStringUTF(report.c_str());
+
+    } catch (const std::exception&) {
+        return env->NewStringUTF(
+                "ERRO: falha no teste das funcoes HEAP UCRT."
+        );
+
+    } catch (...) {
+        return env->NewStringUTF(
+                "ERRO: falha inesperada no teste HEAP UCRT."
+        );
+    }
+}
+
+// ==================================================
 // IMPLEMENTAÇÕES LOCAIS DE STRINGS UCRT
 // ==================================================
 
