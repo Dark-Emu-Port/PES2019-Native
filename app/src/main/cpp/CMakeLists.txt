@@ -38,8 +38,11 @@ add_library(
     native-lib-ucrt-process.cpp
     native-lib-ucrt-threads.cpp
 
-    # FILESYSTEM UCRT - equivalentes POSIX/Bionic
+    # FILESYSTEM
     native-lib-ucrt-filesystem.cpp
+
+    # ERROR
+    native-lib-ucrt-error.cpp
 )
 
 target_include_directories(
@@ -74,6 +77,7 @@ target_compile_definitions(
     PESNATIVE_UCRT_TESTS=1
     PESNATIVE_UCRT_THREADS=1
     PESNATIVE_UCRT_FILESYSTEM=1
+    PESNATIVE_UCRT_ERROR=1
 )
 
 message(STATUS "========================================")
@@ -102,6 +106,7 @@ message(STATUS "Testes ENVIRONMENT: Incluidos")
 message(STATUS "Testes PROCESS: Incluidos")
 message(STATUS "Testes THREADS: Incluidos")
 message(STATUS "Testes FILESYSTEM: Incluidos")
+message(STATUS "Testes ERROR: Incluidos")
 
 message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 
