@@ -1006,6 +1006,12 @@ object UcrtBaseRegistry {
     // SIGNAL
     // ==================================================
 
+    /*
+     * APIs C exercitadas no módulo SIGNAL.
+     * O teste exercita a implementação C disponível no
+     * Android/Bionic, não a Microsoft UCRT real.
+     */
+
     fun markSignalFunctionsImplemented(): Int =
         markFunctionsImplemented(testedSignalFunctions)
 
@@ -1017,6 +1023,18 @@ object UcrtBaseRegistry {
 
     fun microsoftSignalFunctions(): List<String> =
         microsoftSignalFunctions.toList()
+
+    /*
+     * Marca como exercitadas as APIs POSIX/Bionic auxiliares.
+     *
+     * Deve ser chamada somente depois de o relatório SIGNAL
+     * confirmar a aprovação de todos os microtestes.
+     *
+     * Essas funções não são contabilizadas como Microsoft UCRT.
+     */
+    @Synchronized
+    fun markPosixSignalFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedPosixSignalFunctions)
 
     fun testedPosixSignalFunctionsCount(): Int =
         testedPosixSignalFunctions.size
