@@ -184,5 +184,6 @@ message(STATUS "Testes LOCALE: Incluidos")
 message(STATUS "Testes ENVIRONMENT: Incluidos")
 message(STATUS "Testes PROCESS: Incluidos")
 message(STATUS "Testes THREADS: Incluidos")
+message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 
 message(STATUS "========================================")
