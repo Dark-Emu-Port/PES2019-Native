@@ -345,6 +345,10 @@ class MainActivity : Activity() {
             testUcrtErrorFunctions()
         }
 
+        button("Testar funções SIGNAL UCRT") {
+            testUcrtSignalFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6698,6 +6702,57 @@ class MainActivity : Activity() {
                         "Funções ERROR UCRT aprovadas"
                     } else {
                         "Resultado do teste ERROR UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES SIGNAL UCRT
+    // ==========================================
+
+    private fun testUcrtSignalFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções SIGNAL UCRT",
+            "Validando signal() e raise(), além das operações POSIX/Bionic " +
+                "de conjuntos, máscaras e sinais pendentes. Os handlers e " +
+                "as máscaras serão restaurados ao final do teste."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtSignalFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNCOES SIGNAL UCRT\n" +
+                    "ERRO: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNCOES SIGNAL UCRT\n" +
+                    "ERRO JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true) &&
+                    report.contains("Microtestes aprovados: 29/29", ignoreCase = true) &&
+                    report.contains("Falhas: 0", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções SIGNAL UCRT aprovadas"
+                    } else {
+                        "Resultado do teste SIGNAL UCRT"
                     },
                     report,
                     false
