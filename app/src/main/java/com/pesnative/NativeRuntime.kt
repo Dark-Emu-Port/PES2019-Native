@@ -275,9 +275,6 @@ object NativeRuntime {
     @Synchronized
     fun resetStatus() {
 
-        // Não descarrega a biblioteca já carregada.
-        // Apenas limpa o estado de diagnóstico.
-
         if (runtimeState != RuntimeState.LOADED) {
             runtimeState = RuntimeState.UNINITIALIZED
             nativeInfo = ""
@@ -810,10 +807,6 @@ object NativeRuntime {
             val report =
                 nativeUcrtHeapFunctionsReport()
 
-            // Verifica todas as operações do relatório HEAP.
-            // O registro só será atualizado se todos os
-            // resultados obrigatórios estiverem aprovados.
-
             val requiredResults = listOf(
                 "malloc: OK",
                 "calloc: OK",
@@ -821,6 +814,8 @@ object NativeRuntime {
                 "free: OK",
                 "Overflow calloc: OK",
                 "Realloc rejeitado: OK",
+                "Blocos alocados: 2",
+                "Blocos liberados: 2",
                 "Saldo de blocos do teste: 0"
             )
 
@@ -841,11 +836,8 @@ object NativeRuntime {
             report
 
         } catch (e: UnsatisfiedLinkError) {
-
             "Função JNI do teste HEAP UCRT indisponível: ${e.message}"
-
         } catch (e: Exception) {
-
             "Falha no teste das funções HEAP UCRT: ${e.message}"
         }
     }
@@ -1216,8 +1208,6 @@ object NativeRuntime {
             false
         }
     }
-
-    // Compatibilidade com chamadas do MainActivity.
 
     fun requestSumTaskWithLimit(
         id: Int,
