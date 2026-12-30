@@ -36,8 +36,8 @@ object UcrtBaseRegistry {
     // HEAP
     // ==================================================
 
-    // Funções de alocação verificadas nos testes nativos.
-    // Utilizam o runtime de memória do Android.
+    // Funções verificadas nos testes nativos.
+    // Utilizam equivalentes do runtime Android.
     // Não representam substituição da Microsoft UCRT.
 
     private val testedHeapFunctions = listOf(
@@ -261,10 +261,6 @@ object UcrtBaseRegistry {
     // PROCESSO
     // ==================================================
 
-    // _getpid é uma função Microsoft UCRT.
-    // O teste utiliza getpid() do Android Bionic
-    // como equivalência funcional.
-
     private val testedProcessFunctions = listOf(
         "_getpid"
     )
@@ -328,12 +324,6 @@ object UcrtBaseRegistry {
     // ==================================================
     // THREADS
     // ==================================================
-
-    // Equivalências funcionais verificadas utilizando:
-    // std::thread, std::mutex e std::atomic.
-    //
-    // Não representam implementação das funções
-    // originais da Microsoft UCRT.
 
     private val testedThreadsFunctions = listOf(
         "std::thread",
@@ -886,21 +876,7 @@ object UcrtBaseRegistry {
 
         val values = functions.values
 
-        val processImplemented = values.count {
-            normalize(it.name) in testedProcessFunctions &&
-                it.status == UcrtFunctionStatus.IMPLEMENTED
-        }
-
-        val processTotal = microsoftProcessFunctions.size
-        val processTested = testedProcessFunctions.size
-
-        val threadsImplemented = values.count {
-            normalize(it.name) in testedThreadsFunctions &&
-                it.status == UcrtFunctionStatus.IMPLEMENTED
-        }
-
-        val threadsTotal = microsoftThreadsFunctions.size
-        val threadsTested = testedThreadsFunctions.size
+        // HEAP: funções efetivamente marcadas como implementadas.
 
         val heapImplemented = values.count {
             normalize(it.name) in testedHeapFunctions &&
@@ -908,8 +884,30 @@ object UcrtBaseRegistry {
         }
 
         val heapTotal = testedHeapFunctions.size
+        val heapTested = heapImplemented
+
+        // PROCESS: teste equivalente de _getpid.
+
+        val processImplemented = values.count {
+            normalize(it.name) in testedProcessFunctions &&
+                it.status == UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val processTotal = microsoftProcessFunctions.size
+        val processTested = processImplemented
+
+        // THREADS: equivalências verificadas com C++17.
+
+        val threadsImplemented = values.count {
+            normalize(it.name) in testedThreadsFunctions &&
+                it.status == UcrtFunctionStatus.IMPLEMENTED
+        }
+
+        val threadsTotal = microsoftThreadsFunctions.size
+        val threadsTested = threadsImplemented
 
         return mapOf(
+
             "total" to values.size,
 
             "identified" to values.count {
@@ -940,12 +938,12 @@ object UcrtBaseRegistry {
 
             "heap_total" to heapTotal,
 
-            "heap_tested" to heapTotal,
+            "heap_tested" to heapTested,
 
             "heap_implemented" to heapImplemented,
 
             "heap_not_tested" to
-                (heapTotal - heapTotal),
+                (heapTotal - heapTested),
 
             // ESTATÍSTICAS PROCESS UCRT
 
