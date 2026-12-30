@@ -10,24 +10,36 @@ add_library(
     pesnative
     SHARED
 
-    # Runtime principal
+    # ==================================================
+    # RUNTIME PRINCIPAL
+    # ==================================================
     native-lib.cpp
 
-    # Tradutor ARM64
+    # ==================================================
+    # TRADUTOR ARM64
+    # ==================================================
     Arm64Translator.cpp
     TranslatorTest.cpp
 
-    # Decoder x64
+    # ==================================================
+    # DECODER X64
+    # ==================================================
     X64Decoder.cpp
 
-    # Compatibilidade de memória Windows
+    # ==================================================
+    # COMPATIBILIDADE DE MEMORIA WINDOWS
+    # ==================================================
     WindowsMemoryCompat.cpp
 
-    # Carregador PE
+    # ==================================================
+    # CARREGADOR PE
+    # ==================================================
     PeLoader.cpp
     PeSession.cpp
 
-    # Testes UCRT
+    # ==================================================
+    # TESTES UCRT - CTYPE / WCHAR / OUTROS
+    # ==================================================
     native-lib-ucrt-ctype.cpp
     native-lib-ucrt-wctype.cpp
     native-lib-ucrt-wchar.cpp
@@ -38,18 +50,35 @@ add_library(
     native-lib-ucrt-process.cpp
     native-lib-ucrt-threads.cpp
 
-    # FILESYSTEM
+    # ==================================================
+    # TESTES UCRT - FILESYSTEM
+    # ==================================================
     native-lib-ucrt-filesystem.cpp
 
-    # ERROR
+    # ==================================================
+    # TESTES UCRT - ERROR
+    # ==================================================
     native-lib-ucrt-error.cpp
+
+    # ==================================================
+    # TESTES UCRT - SIGNAL
+    # ==================================================
+    native-lib-ucrt-signal.cpp
 )
+
+# ======================================================
+# INCLUDES
+# ======================================================
 
 target_include_directories(
     pesnative
     PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# ======================================================
+# ANDROID LOG
+# ======================================================
 
 find_library(
     android-log-lib
@@ -62,6 +91,10 @@ target_link_libraries(
     ${android-log-lib}
 )
 
+# ======================================================
+# OPCOES DE COMPILACAO
+# ======================================================
+
 target_compile_options(
     pesnative
     PRIVATE
@@ -69,6 +102,10 @@ target_compile_options(
     -Wextra
     -Wno-unused-parameter
 )
+
+# ======================================================
+# DEFINICOES DO PROJETO
+# ======================================================
 
 target_compile_definitions(
     pesnative
@@ -78,7 +115,12 @@ target_compile_definitions(
     PESNATIVE_UCRT_THREADS=1
     PESNATIVE_UCRT_FILESYSTEM=1
     PESNATIVE_UCRT_ERROR=1
+    PESNATIVE_UCRT_SIGNAL=1
 )
+
+# ======================================================
+# RELATORIO DE CONFIGURACAO
+# ======================================================
 
 message(STATUS "========================================")
 message(STATUS "PES 2019 NATIVE")
@@ -89,6 +131,7 @@ message(STATUS "Biblioteca: pesnative")
 message(STATUS "Linguagem: C++")
 message(STATUS "Padrao: C++17")
 message(STATUS "Arquitetura Android: ARM64")
+
 message(STATUS "Testes UCRT: Habilitados")
 
 message(STATUS "Tradutor ARM64: Incluido")
@@ -107,6 +150,7 @@ message(STATUS "Testes PROCESS: Incluidos")
 message(STATUS "Testes THREADS: Incluidos")
 message(STATUS "Testes FILESYSTEM: Incluidos")
 message(STATUS "Testes ERROR: Incluidos")
+message(STATUS "Testes SIGNAL: Incluidos")
 
 message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 
