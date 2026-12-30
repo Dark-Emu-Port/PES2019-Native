@@ -85,7 +85,9 @@ object NativeRuntime {
     private external fun nativeUcrtProcessFunctionsReport(): String
     private external fun nativeUcrtThreadsFunctionsReport(): String
 
-    // NOVO: HEAP UCRT
+    // ==================================================
+    // JNI: HEAP UCRT
+    // ==================================================
 
     private external fun nativeUcrtHeapFunctionsReport(): String
 
@@ -792,7 +794,7 @@ object NativeRuntime {
     }
 
     // ==================================================
-    // NOVO: TESTE DAS FUNÇÕES HEAP UCRT
+    // TESTE DAS FUNÇÕES HEAP UCRT
     // ==================================================
 
     fun testUcrtHeapFunctions(): String {
@@ -808,17 +810,29 @@ object NativeRuntime {
             val report =
                 nativeUcrtHeapFunctionsReport()
 
-            // Confirma os cinco testes de heap.
-            // Só atualiza o registro se todos forem aprovados.
+            // Verifica todas as operações do relatório HEAP.
+            // O registro só será atualizado se todos os
+            // resultados obrigatórios estiverem aprovados.
+
+            val requiredResults = listOf(
+                "malloc: OK",
+                "calloc: OK",
+                "realloc: OK",
+                "free: OK",
+                "Overflow calloc: OK",
+                "Realloc rejeitado: OK",
+                "Saldo de blocos do teste: 0"
+            )
 
             val approved =
                 report.contains("RESULTADO: APROVADO") &&
                 !report.contains("RESULTADO: REPROVADO") &&
-                report.contains(
-                    "Comportamentos equivalentes verificados: 5"
-                ) &&
-                report.contains("Aprovados: 5") &&
-                report.contains("Falhas: 0")
+                requiredResults.all { result ->
+                    report.contains(
+                        result,
+                        ignoreCase = true
+                    )
+                }
 
             if (approved) {
                 UcrtBaseRegistry.markHeapFunctionsImplemented()
@@ -827,8 +841,11 @@ object NativeRuntime {
             report
 
         } catch (e: UnsatisfiedLinkError) {
+
             "Função JNI do teste HEAP UCRT indisponível: ${e.message}"
+
         } catch (e: Exception) {
+
             "Falha no teste das funções HEAP UCRT: ${e.message}"
         }
     }
