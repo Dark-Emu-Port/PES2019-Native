@@ -357,6 +357,10 @@ class MainActivity : Activity() {
             testUcrtConioFunctions()
         }
 
+        button("Testar funções RUNTIME UCRT") {
+            testUcrtRuntimeFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6879,6 +6883,65 @@ class MainActivity : Activity() {
     }
 
     // ==========================================
+    // TESTE DAS FUNÇÕES RUNTIME UCRT
+    // ==========================================
+
+    private fun testUcrtRuntimeFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções RUNTIME UCRT",
+            "Executando os testes seguros do runtime C++ disponível no " +
+                "Android: estado de exceções, exception_ptr, handlers de " +
+                "terminação e de alocação, além da identificação do padrão " +
+                "C++. Nenhum handler fatal será disparado e nenhuma função " +
+                "exit(), abort() ou equivalente será executada. " +
+                "Este teste não valida a Microsoft UCRT real."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtRuntimeFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNCOES RUNTIME UCRT\n" +
+                    "ERRO: ${e.message ?: "Erro desconhecido."}\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\n" +
+                    "TESTE DAS FUNCOES RUNTIME UCRT\n" +
+                    "ERRO JNI: ${e.message ?: "Método nativo indisponível."}\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true) &&
+                    report.contains("Microtestes executados: 10/10", ignoreCase = true) &&
+                    report.contains("Microtestes aprovados: 10/10", ignoreCase = true) &&
+                    report.contains("Falhas: 0", ignoreCase = true) &&
+                    report.contains(
+                        "Microsoft UCRT real: NAO VERIFICADA",
+                        ignoreCase = true
+                    )
+
+                showReport(
+                    if (approved) {
+                        "Runtime C++ do Android aprovado"
+                    } else {
+                        "Resultado do teste RUNTIME UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
     // ESTATÍSTICAS DO REGISTRO UCRT
     // ==========================================
 
@@ -7145,6 +7208,16 @@ class MainActivity : Activity() {
             appendLine("IDENTIFIED: ${statistics["identified"] ?: 0}")
             appendLine("PLANNED: ${statistics["planned"] ?: 0}")
             appendLine("UNSUPPORTED: ${statistics["unsupported"] ?: 0}")
+            appendLine()
+            appendLine("FUNCOES RUNTIME - EQUIVALENTES C++ ANDROID")
+            appendLine("----------------------------------------")
+            appendLine("Total no grupo: ${statistics["runtime_total"] ?: 0}")
+            appendLine("Testadas: ${statistics["runtime_tested"] ?: 0}")
+            appendLine("IMPLEMENTED: ${statistics["runtime_implemented"] ?: 0}")
+            appendLine("Nao testadas: ${statistics["runtime_not_tested"] ?: 0}")
+            appendLine("Equivalentes C++ Android: ${statistics["runtime_equivalent_total"] ?: 0}")
+            appendLine("Microsoft UCRT real verificada: ${statistics["runtime_microsoft_ucrt_verified"] ?: 0}")
+            appendLine("Microsoft UCRT real nao verificada: ${statistics["runtime_microsoft_ucrt_not_verified"] ?: 0}")
             appendLine()
             appendLine("========================================")
             appendLine(
