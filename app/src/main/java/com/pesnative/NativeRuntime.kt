@@ -112,6 +112,12 @@ object NativeRuntime {
     private external fun nativeUcrtSignalFunctionsReport(): String
 
     // ==================================================
+    // JNI: SEARCH / SORT UCRT
+    // ==================================================
+
+    private external fun nativeUcrtSearchSortFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -975,21 +981,6 @@ object NativeRuntime {
             val report =
                 nativeUcrtSignalFunctionsReport()
 
-            /*
-             * O registro só será atualizado quando:
-             *
-             * 1. O relatório indicar APROVADO.
-             * 2. O relatório não indicar REPROVADO.
-             * 3. Os 29 microtestes estiverem aprovados.
-             * 4. O relatório indicar zero falhas.
-             *
-             * As APIs C e os recursos POSIX/Bionic
-             * são registrados separadamente.
-             *
-             * A validação depende dos textos produzidos
-             * pelo arquivo native-lib-ucrt-signal.cpp.
-             */
-
             val approved =
                 report.contains(
                     "RESULTADO: APROVADO",
@@ -1009,15 +1000,7 @@ object NativeRuntime {
                 )
 
             if (approved) {
-
-                // Registra as duas APIs C de compatibilidade:
-                // signal e raise.
                 UcrtBaseRegistry.markSignalFunctionsImplemented()
-
-                // Registra os nove recursos POSIX/Bionic:
-                // sigaction, sigemptyset, sigfillset,
-                // sigaddset, sigdelset, sigismember,
-                // sigprocmask, sigpending e pthread_sigmask.
                 UcrtBaseRegistry.markPosixSignalFunctionsImplemented()
             }
 
@@ -1029,6 +1012,65 @@ object NativeRuntime {
             "Permissão negada durante o teste SIGNAL UCRT: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções SIGNAL UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES SEARCH / SORT UCRT
+    // ==================================================
+
+    fun testUcrtSearchSortFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtSearchSortFunctionsReport()
+
+            /*
+             * O registro só será atualizado quando:
+             *
+             * 1. O relatório indicar APROVADO.
+             * 2. O relatório não indicar REPROVADO.
+             * 3. Os microtestes estiverem aprovados.
+             * 4. O relatório indicar zero falhas.
+             *
+             * qsort() e bsearch() são exercitados
+             * pela biblioteca C do Android (Bionic).
+             * Isso não comprova a Microsoft UCRT real.
+             */
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Falhas: 0",
+                    ignoreCase = true
+                )
+
+            if (approved) {
+                UcrtBaseRegistry.markSearchSortFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste SEARCH / SORT UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste SEARCH / SORT UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções SEARCH / SORT UCRT: ${e.message}"
         }
     }
 
