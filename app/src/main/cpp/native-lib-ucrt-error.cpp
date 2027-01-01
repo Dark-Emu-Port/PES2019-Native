@@ -1,701 +1,666 @@
 #include <jni.h>
 
 #include <cerrno>
-#include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <string>
-#include <thread>
-#include <atomic>
-#include <vector>
-#include <cstddef>
+#include <climits>
 
+#include <fcntl.h>
 #include <unistd.h>
 
-// ============================================================
-// ERROR UCRT - COMPATIBILIDADE ANDROID / BIONIC
-// ============================================================
+#include <atomic>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
 
-// Emulação local de _doserrno.
+namespace {
+
+thread_local unsigned long g_compat_doserrno = 0;
+
+std::mutex g_error_test_mutex;
+
+constexpr unsigned long DOSERRNO_MAX_VALUE =
+    static_cast<unsigned long>(UINT32_MAX);
+
+// ============================================================
+// CAMADA DE COMPATIBILIDADE
 // Não representa a implementação Microsoft UCRT.
-static thread_local unsigned long g_doserrno = 0;
-
-// ============================================================
-// RESULTADO DOS TESTES
 // ============================================================
 
-struct TestResult {
-    std::string name;
-    bool passed;
-};
-
-static void addResult(
-    std::vector<TestResult>& results,
-    const std::string& name,
-    bool passed
-) {
-    results.push_back({name, passed});
-}
-
-// ============================================================
-// COMPATIBILIDADE COM ERRNO
-// ============================================================
-
-static bool getErrnoCompat(int* value) {
-
+int compat_get_errno(int* value) {
     if (value == nullptr) {
-        return false;
-    }
-
-    *value = errno;
-    return true;
-}
-
-static bool setErrnoCompat(int value) {
-
-    errno = value;
-
-    return errno == value;
-}
-
-// ============================================================
-// COMPATIBILIDADE COM DOSERRNO
-// ============================================================
-
-static bool getDoserrnoCompat(unsigned long* value) {
-
-    if (value == nullptr) {
-        return false;
-    }
-
-    *value = g_doserrno;
-    return true;
-}
-
-static bool setDoserrnoCompat(unsigned long value) {
-
-    g_doserrno = value;
-
-    return g_doserrno == value;
-}
-
-// ============================================================
-// STRERROR - COMPATIBILIDADE SEGURA
-// ============================================================
-
-static bool strerrorSafeCompat(
-    char* buffer,
-    size_t bufferSize,
-    int errorCode
-) {
-
-    if (buffer == nullptr || bufferSize == 0) {
-        return false;
-    }
-
-    buffer[0] = '\0';
-
-    char temporary[256] = {};
-
-    /*
-     * CORREÇÃO:
-     *
-     * No ambiente Android NDK utilizado pelo projeto,
-     * strerror_r() retorna char*.
-     *
-     * O retorno pode apontar para temporary ou para
-     * uma área de memória interna da implementação.
-     */
-
-    char* result = ::strerror_r(
-        errorCode,
-        temporary,
-        sizeof(temporary)
-    );
-
-    if (result == nullptr || result[0] == '\0') {
-        return false;
-    }
-
-    const size_t resultLength = std::strlen(result);
-
-    if (resultLength >= bufferSize) {
-        return false;
-    }
-
-    std::memcpy(
-        buffer,
-        result,
-        resultLength + 1
-    );
-
-    return true;
-}
-
-// ============================================================
-// STRERROR_S - WRAPPER DE COMPATIBILIDADE
-// ============================================================
-
-static int strerrorSafeWrapper(
-    char* buffer,
-    size_t bufferSize,
-    int errorCode
-) {
-
-    if (buffer == nullptr || bufferSize == 0) {
         return EINVAL;
     }
 
-    buffer[0] = '\0';
+    *value = errno;
+    return 0;
+}
 
-    if (!strerrorSafeCompat(
-            buffer,
-            bufferSize,
-            errorCode
-        )) {
+int compat_set_errno(int value) {
+    errno = value;
+    return 0;
+}
 
+int compat_get_doserrno(unsigned long* value) {
+    if (value == nullptr) {
+        return EINVAL;
+    }
+
+    *value = g_compat_doserrno;
+    return 0;
+}
+
+int compat_set_doserrno(unsigned long value) {
+    if (value > DOSERRNO_MAX_VALUE) {
         return ERANGE;
     }
+
+    g_compat_doserrno = value;
+    return 0;
+}
+
+// Adaptador seguro inspirado em strerror_s.
+// Não é a função Microsoft strerror_s.
+int compat_strerror_s(
+    char* destination,
+    size_t destination_size,
+    int error_code
+) {
+    if (destination == nullptr) {
+        return EINVAL;
+    }
+
+    if (destination_size == 0) {
+        return EINVAL;
+    }
+
+    destination[0] = '\0';
+
+    const char* message = std::strerror(error_code);
+
+    if (message == nullptr) {
+        return EINVAL;
+    }
+
+    const size_t message_size = std::strlen(message);
+
+    if (message_size >= destination_size) {
+        destination[0] = '\0';
+        return ERANGE;
+    }
+
+    std::memcpy(
+        destination,
+        message,
+        message_size + 1
+    );
 
     return 0;
 }
 
 // ============================================================
-// TESTE DE ISOLAMENTO DE THREADS
+// RESULTADOS DOS TESTES
 // ============================================================
 
-static bool testThreadIsolation() {
+struct TestResults {
+    int executed = 0;
+    int passed = 0;
+    int failed = 0;
 
-    constexpr int THREAD_COUNT = 4;
+    std::ostringstream details;
 
-    std::atomic<int> failures{0};
+    void check(const char* name, bool result) {
+        ++executed;
 
-    std::vector<std::thread> workers;
+        if (result) {
+            ++passed;
+            details << "[OK] " << name << '\n';
+        } else {
+            ++failed;
+            details << "[FALHA] " << name << '\n';
+        }
+    }
+};
 
-    workers.reserve(THREAD_COUNT);
+// ============================================================
+// CAPTURA SEGURA DO STDERR PARA TESTAR perror()
+// ============================================================
 
-    for (int i = 0; i < THREAD_COUNT; ++i) {
+bool test_perror_capture() {
+    std::lock_guard<std::mutex> lock(g_error_test_mutex);
 
-        workers.emplace_back([i, &failures]() {
+    FILE* temporary = std::tmpfile();
 
-            const int expectedErrno = 100 + i;
-
-            const unsigned long expectedDoserrno =
-                static_cast<unsigned long>(200 + i);
-
-            errno = expectedErrno;
-            g_doserrno = expectedDoserrno;
-
-            for (int iteration = 0; iteration < 1000; ++iteration) {
-
-                if (errno != expectedErrno) {
-                    failures.fetch_add(1);
-                }
-
-                if (g_doserrno != expectedDoserrno) {
-                    failures.fetch_add(1);
-                }
-            }
-        });
+    if (temporary == nullptr) {
+        return false;
     }
 
-    for (auto& worker : workers) {
-        worker.join();
+    const int saved_stderr = ::dup(STDERR_FILENO);
+
+    if (saved_stderr < 0) {
+        std::fclose(temporary);
+        return false;
     }
 
-    return failures.load() == 0;
+    bool redirected =
+        ::dup2(::fileno(temporary), STDERR_FILENO) >= 0;
+
+    if (!redirected) {
+        ::close(saved_stderr);
+        std::fclose(temporary);
+        return false;
+    }
+
+    const int previous_errno = errno;
+    errno = EINVAL;
+
+    ::perror("PES2019_NATIVE_ERROR_TEST");
+
+    std::fflush(stderr);
+
+    const bool restored =
+        ::dup2(saved_stderr, STDERR_FILENO) >= 0;
+
+    ::close(saved_stderr);
+
+    std::rewind(temporary);
+
+    char buffer[512] = {};
+
+    const size_t bytes_read =
+        std::fread(
+            buffer,
+            1,
+            sizeof(buffer) - 1,
+            temporary
+        );
+
+    buffer[bytes_read] = '\0';
+
+    std::fclose(temporary);
+
+    errno = previous_errno;
+
+    const std::string output(buffer);
+
+    return restored &&
+        bytes_read > 0 &&
+        output.find("PES2019_NATIVE_ERROR_TEST") !=
+            std::string::npos;
 }
 
 // ============================================================
-// TESTE DE CONCORRÊNCIA
+// TESTES PRINCIPAIS
 // ============================================================
 
-static bool testConcurrentErrorOperations() {
+std::string runErrorTests() {
+    std::lock_guard<std::mutex> test_lock(g_error_test_mutex);
 
-    constexpr int THREAD_COUNT = 4;
-    constexpr int ITERATIONS = 1000;
+    TestResults t;
 
-    std::atomic<int> failures{0};
-
-    std::vector<std::thread> workers;
-
-    workers.reserve(THREAD_COUNT);
-
-    for (int i = 0; i < THREAD_COUNT; ++i) {
-
-        workers.emplace_back([i, &failures]() {
-
-            const int expected = 300 + i;
-
-            for (int j = 0; j < ITERATIONS; ++j) {
-
-                errno = expected;
-
-                int value = 0;
-
-                if (!getErrnoCompat(&value)) {
-                    failures.fetch_add(1);
-                    continue;
-                }
-
-                if (value != expected) {
-                    failures.fetch_add(1);
-                }
-
-                const unsigned long dosValue =
-                    static_cast<unsigned long>(400 + i);
-
-                if (!setDoserrnoCompat(dosValue)) {
-                    failures.fetch_add(1);
-                }
-
-                unsigned long readDos = 0;
-
-                if (!getDoserrnoCompat(&readDos)) {
-                    failures.fetch_add(1);
-                }
-
-                if (readDos != dosValue) {
-                    failures.fetch_add(1);
-                }
-            }
-        });
-    }
-
-    for (auto& worker : workers) {
-        worker.join();
-    }
-
-    return failures.load() == 0;
-}
-
-// ============================================================
-// CONSTRUÇÃO DO RELATÓRIO
-// ============================================================
-
-static std::string buildReport() {
-
-    std::vector<TestResult> results;
-
-    char errorBuffer[256] = {};
+    const int original_errno = errno;
+    const unsigned long original_doserrno =
+        g_compat_doserrno;
 
     // --------------------------------------------------------
-    // ERRNO
+    // 01 - errno
     // --------------------------------------------------------
 
     errno = 0;
 
-    addResult(
-        results,
-        "errno inicial: OK",
+    t.check(
+        "errno pode ser inicializado em zero",
         errno == 0
     );
 
-    errno = EINVAL;
+    errno = 0;
 
-    addResult(
-        results,
-        "errno atribuicao: OK",
-        errno == EINVAL
-    );
+    const int invalid_fd =
+        ::open(
+            "/pes2019_native_path_that_does_not_exist",
+            O_RDONLY
+        );
 
-    int errnoValue = 0;
+    const bool open_failed =
+        invalid_fd < 0 && errno != 0;
 
-    addResult(
-        results,
-        "_get_errno equivalente: OK",
-        getErrnoCompat(&errnoValue) &&
-        errnoValue == EINVAL
-    );
+    if (invalid_fd >= 0) {
+        ::close(invalid_fd);
+    }
 
-    addResult(
-        results,
-        "_set_errno equivalente: OK",
-        setErrnoCompat(ERANGE) &&
-        errno == ERANGE
-    );
-
-    addResult(
-        results,
-        "errno INT_MAX: OK",
-        setErrnoCompat(INT_MAX) &&
-        errno == INT_MAX
-    );
-
-    addResult(
-        results,
-        "_get_errno argumento nulo: OK",
-        !getErrnoCompat(nullptr)
+    t.check(
+        "operacao invalida define errno",
+        open_failed
     );
 
     // --------------------------------------------------------
-    // STRERROR
+    // 02 - strerror
     // --------------------------------------------------------
 
-    addResult(
-        results,
-        "strerror EINVAL: OK",
-        strerrorSafeCompat(
-            errorBuffer,
-            sizeof(errorBuffer),
+    const char* invalid_argument_message =
+        std::strerror(EINVAL);
+
+    t.check(
+        "strerror retorna mensagem para EINVAL",
+        invalid_argument_message != nullptr &&
+            std::strlen(invalid_argument_message) > 0
+    );
+
+    const char* missing_file_message =
+        std::strerror(ENOENT);
+
+    t.check(
+        "strerror retorna mensagem para ENOENT",
+        missing_file_message != nullptr &&
+            std::strlen(missing_file_message) > 0
+    );
+
+    const char* unknown_message =
+        std::strerror(INT_MAX);
+
+    t.check(
+        "strerror trata codigo desconhecido",
+        unknown_message != nullptr &&
+            std::strlen(unknown_message) > 0
+    );
+
+    // --------------------------------------------------------
+    // 03 - adaptador seguro strerror_s
+    // --------------------------------------------------------
+
+    char message_buffer[256] = {};
+
+    const int safe_result =
+        compat_strerror_s(
+            message_buffer,
+            sizeof(message_buffer),
             EINVAL
-        ) &&
-        errorBuffer[0] != '\0'
+        );
+
+    t.check(
+        "strerror_s compativel aceita buffer valido",
+        safe_result == 0
     );
 
-    addResult(
-        results,
-        "strerror EACCES: OK",
-        strerrorSafeCompat(
-            errorBuffer,
-            sizeof(errorBuffer),
-            EACCES
-        ) &&
-        errorBuffer[0] != '\0'
+    t.check(
+        "strerror_s compativel produz texto terminado",
+        message_buffer[0] != '\0' &&
+            message_buffer[sizeof(message_buffer) - 1] == '\0'
     );
 
-    addResult(
-        results,
-        "strerror ENOMEM: OK",
-        strerrorSafeCompat(
-            errorBuffer,
-            sizeof(errorBuffer),
-            ENOMEM
-        ) &&
-        errorBuffer[0] != '\0'
-    );
+    char small_buffer[2] = {'X', 'X'};
 
-    addResult(
-        results,
-        "strerror buffer reutilizado: OK",
-        strerrorSafeCompat(
-            errorBuffer,
-            sizeof(errorBuffer),
+    const int small_result =
+        compat_strerror_s(
+            small_buffer,
+            sizeof(small_buffer),
             EINVAL
-        ) &&
-        errorBuffer[0] != '\0'
+        );
+
+    t.check(
+        "strerror_s rejeita buffer insuficiente",
+        small_result == ERANGE &&
+            small_buffer[0] == '\0'
     );
 
-    addResult(
-        results,
-        "strerror buffer nulo: OK",
-        !strerrorSafeCompat(
+    const int null_buffer_result =
+        compat_strerror_s(
             nullptr,
-            sizeof(errorBuffer),
+            sizeof(message_buffer),
             EINVAL
-        )
+        );
+
+    t.check(
+        "strerror_s rejeita destino nulo",
+        null_buffer_result == EINVAL
     );
 
-    addResult(
-        results,
-        "strerror buffer tamanho zero: OK",
-        !strerrorSafeCompat(
-            errorBuffer,
+    char zero_size_buffer[1] = {'X'};
+
+    const int zero_size_result =
+        compat_strerror_s(
+            zero_size_buffer,
             0,
             EINVAL
-        )
+        );
+
+    t.check(
+        "strerror_s rejeita tamanho zero",
+        zero_size_result == EINVAL
     );
 
     // --------------------------------------------------------
-    // STRERROR_S
+    // 04 - _set_errno / _get_errno
     // --------------------------------------------------------
 
-    int strerrorResult = strerrorSafeWrapper(
-        errorBuffer,
-        sizeof(errorBuffer),
-        EINVAL
+    const int set_errno_result =
+        compat_set_errno(ERANGE);
+
+    t.check(
+        "_set_errno compativel define ERANGE",
+        set_errno_result == 0 &&
+            errno == ERANGE
     );
 
-    addResult(
-        results,
-        "strerror_s equivalente: OK",
-        strerrorResult == 0 &&
-        errorBuffer[0] != '\0'
+    int retrieved_errno = -1;
+
+    const int get_errno_result =
+        compat_get_errno(&retrieved_errno);
+
+    t.check(
+        "_get_errno compativel recupera valor",
+        get_errno_result == 0 &&
+            retrieved_errno == ERANGE
     );
 
-    strerrorResult = strerrorSafeWrapper(
-        nullptr,
-        sizeof(errorBuffer),
-        EINVAL
+    const int get_errno_null =
+        compat_get_errno(nullptr);
+
+    t.check(
+        "_get_errno rejeita ponteiro nulo",
+        get_errno_null == EINVAL
     );
 
-    addResult(
-        results,
-        "strerror_s buffer nulo: OK",
-        strerrorResult == EINVAL
-    );
+    const int set_errno_zero =
+        compat_set_errno(0);
 
-    strerrorResult = strerrorSafeWrapper(
-        errorBuffer,
-        0,
-        EINVAL
-    );
-
-    addResult(
-        results,
-        "strerror_s tamanho invalido: OK",
-        strerrorResult == EINVAL
-    );
-
-    // --------------------------------------------------------
-    // PERror
-    // --------------------------------------------------------
-
-    errno = EINVAL;
-
-    const int savedErrno = errno;
-
-    std::perror(
-        "PES2019-Native ERROR UCRT teste"
-    );
-
-    addResult(
-        results,
-        "perror execucao: OK",
-        true
-    );
-
-    addResult(
-        results,
-        "perror preservacao errno: OK",
-        errno == savedErrno
+    t.check(
+        "_set_errno aceita restauracao para zero",
+        set_errno_zero == 0 &&
+            errno == 0
     );
 
     // --------------------------------------------------------
-    // DOSERRNO
+    // 05 - _get_doserrno / _set_doserrno
     // --------------------------------------------------------
 
-    addResult(
-        results,
-        "_set_doserrno equivalente: OK",
-        setDoserrnoCompat(1234UL)
+    const int set_doserrno_result =
+        compat_set_doserrno(1234UL);
+
+    t.check(
+        "_set_doserrno compativel aceita valor valido",
+        set_doserrno_result == 0 &&
+            g_compat_doserrno == 1234UL
     );
 
-    unsigned long doserrnoValue = 0;
+    unsigned long retrieved_doserrno = 0;
 
-    addResult(
-        results,
-        "_get_doserrno equivalente: OK",
-        getDoserrnoCompat(&doserrnoValue) &&
-        doserrnoValue == 1234UL
+    const int get_doserrno_result =
+        compat_get_doserrno(&retrieved_doserrno);
+
+    t.check(
+        "_get_doserrno compativel recupera valor",
+        get_doserrno_result == 0 &&
+            retrieved_doserrno == 1234UL
     );
 
-    addResult(
-        results,
-        "_get_doserrno argumento nulo: OK",
-        !getDoserrnoCompat(nullptr)
+    const int get_doserrno_null =
+        compat_get_doserrno(nullptr);
+
+    t.check(
+        "_get_doserrno rejeita ponteiro nulo",
+        get_doserrno_null == EINVAL
     );
 
-    addResult(
-        results,
-        "_doserrno valor limite: OK",
-        setDoserrnoCompat(ULONG_MAX) &&
-        g_doserrno == ULONG_MAX
+    const int set_doserrno_max =
+        compat_set_doserrno(DOSERRNO_MAX_VALUE);
+
+    t.check(
+        "_set_doserrno aceita limite de 32 bits",
+        set_doserrno_max == 0 &&
+            g_compat_doserrno == DOSERRNO_MAX_VALUE
     );
 
-    // --------------------------------------------------------
-    // ISOLAMENTO DE THREADS
-    // --------------------------------------------------------
+    const int set_doserrno_overflow =
+        compat_set_doserrno(
+            DOSERRNO_MAX_VALUE + 1UL
+        );
 
-    addResult(
-        results,
-        "Isolamento errno entre threads: OK",
-        testThreadIsolation()
+    t.check(
+        "_set_doserrno rejeita overflow",
+        set_doserrno_overflow == ERANGE &&
+            g_compat_doserrno == DOSERRNO_MAX_VALUE
     );
 
-    addResult(
-        results,
-        "Isolamento doserrno entre threads: OK",
-        []() {
+    const int set_doserrno_null_state =
+        compat_set_doserrno(0UL);
 
-            const unsigned long original = g_doserrno;
-
-            g_doserrno = 9876UL;
-
-            const bool isolated =
-                testThreadIsolation() &&
-                g_doserrno == 9876UL;
-
-            g_doserrno = original;
-
-            return isolated;
-        }()
-    );
-
-    // --------------------------------------------------------
-    // CONCORRÊNCIA
-    // --------------------------------------------------------
-
-    addResult(
-        results,
-        "Concorrencia errno e doserrno: OK",
-        testConcurrentErrorOperations()
+    t.check(
+        "_set_doserrno aceita limpeza do estado",
+        set_doserrno_null_state == 0 &&
+            g_compat_doserrno == 0UL
     );
 
     // --------------------------------------------------------
-    // ESTABILIDADE
+    // 06 - perror
     // --------------------------------------------------------
 
-    bool stabilityPassed = true;
+    const bool perror_ok = test_perror_capture();
 
-    for (int i = 0; i < 100; ++i) {
+    t.check(
+        "perror escreve mensagem no stderr",
+        perror_ok
+    );
 
-        char temporary[128] = {};
+    // --------------------------------------------------------
+    // 07 - isolamento entre threads
+    // --------------------------------------------------------
 
-        if (!strerrorSafeCompat(
-                temporary,
-                sizeof(temporary),
+    constexpr int THREAD_COUNT = 4;
+    constexpr int THREAD_ITERATIONS = 1000;
+
+    std::atomic<int> thread_failures{0};
+
+    const int main_errno_before_threads = errno;
+    const unsigned long main_doserrno_before_threads =
+        g_compat_doserrno;
+
+    std::vector<std::thread> workers;
+    workers.reserve(THREAD_COUNT);
+
+    for (int thread_index = 0;
+         thread_index < THREAD_COUNT;
+         ++thread_index) {
+
+        workers.emplace_back([thread_index, &thread_failures]() {
+            const int expected_errno =
+                1000 + thread_index;
+
+            const unsigned long expected_doserrno =
+                2000UL +
+                static_cast<unsigned long>(thread_index);
+
+            for (int iteration = 0;
+                 iteration < THREAD_ITERATIONS;
+                 ++iteration) {
+
+                errno = expected_errno;
+
+                g_compat_doserrno =
+                    expected_doserrno;
+
+                if (errno != expected_errno ||
+                    g_compat_doserrno != expected_doserrno) {
+
+                    thread_failures.fetch_add(
+                        1,
+                        std::memory_order_relaxed
+                    );
+                }
+            }
+        });
+    }
+
+    for (std::thread& worker : workers) {
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+
+    t.check(
+        "errno permanece isolado entre threads",
+        thread_failures.load(
+            std::memory_order_relaxed
+        ) == 0
+    );
+
+    t.check(
+        "doserrno compativel permanece isolado entre threads",
+        errno == main_errno_before_threads &&
+            g_compat_doserrno ==
+                main_doserrno_before_threads
+    );
+
+    // --------------------------------------------------------
+    // 08 - estabilidade e repeticao
+    // --------------------------------------------------------
+
+    bool stability_ok = true;
+
+    for (int i = 0; i < 500; ++i) {
+        char repeated_buffer[128] = {};
+
+        if (compat_strerror_s(
+                repeated_buffer,
+                sizeof(repeated_buffer),
                 EINVAL
-            )) {
+            ) != 0 ||
+            repeated_buffer[0] == '\0') {
 
-            stabilityPassed = false;
+            stability_ok = false;
             break;
         }
 
-        if (temporary[0] == '\0') {
-            stabilityPassed = false;
+        const int value = 3000 + i;
+
+        if (compat_set_errno(value) != 0 ||
+            errno != value) {
+
+            stability_ok = false;
             break;
         }
 
-        if (strerrorSafeWrapper(
-                temporary,
-                sizeof(temporary),
-                ENOMEM
-            ) != 0) {
+        int read_value = -1;
 
-            stabilityPassed = false;
+        if (compat_get_errno(&read_value) != 0 ||
+            read_value != value) {
+
+            stability_ok = false;
             break;
         }
     }
 
-    addResult(
-        results,
-        "Estabilidade repeticao 100 vezes: OK",
-        stabilityPassed
+    t.check(
+        "500 ciclos de estabilidade sem falhas",
+        stability_ok
     );
 
     // --------------------------------------------------------
-    // CONTAGEM DOS RESULTADOS
+    // 09 - restauração do estado original
     // --------------------------------------------------------
 
-    int passed = 0;
-    int failed = 0;
+    errno = original_errno;
+    g_compat_doserrno = original_doserrno;
 
-    for (const auto& result : results) {
+    t.check(
+        "estado errno restaurado",
+        errno == original_errno
+    );
 
-        if (result.passed) {
-            ++passed;
-        } else {
-            ++failed;
-        }
-    }
+    t.check(
+        "estado doserrno restaurado",
+        g_compat_doserrno == original_doserrno
+    );
 
     // --------------------------------------------------------
-    // RELATÓRIO FINAL
+    // RELATÓRIO
     // --------------------------------------------------------
 
-    std::string report;
+    std::ostringstream report;
 
-    report +=
-        "PES 2019 NATIVE\n"
-        "TESTE DAS FUNCOES ERROR UCRT\n"
-        "========================================\n";
+    report
+        << "PES 2019 NATIVE\n"
+        << "TESTE DAS FUNCOES ERROR UCRT\n"
+        << "========================================\n\n";
 
-    for (const auto& result : results) {
+    report
+        << "Ambiente: Android NDK / Bionic / ARM64\n"
+        << "Runtime exercitado: Bionic / C++ Android\n"
+        << "Camada de compatibilidade: PES2019-Native\n"
+        << "Microsoft UCRT real: NAO VERIFICADA\n"
+        << "IAT do executavel alterada: NAO\n"
+        << "Executavel PES 2019 iniciado: NAO\n\n";
 
-        report += result.name;
+    report
+        << "Funcoes exercitadas:\n"
+        << "errno: SIM\n"
+        << "strerror: SIM\n"
+        << "strerror_s: ADAPTADOR DE COMPATIBILIDADE\n"
+        << "perror: SIM\n"
+        << "_get_errno: WRAPPER DE COMPATIBILIDADE\n"
+        << "_set_errno: WRAPPER DE COMPATIBILIDADE\n"
+        << "_get_doserrno: WRAPPER DE COMPATIBILIDADE\n"
+        << "_set_doserrno: WRAPPER DE COMPATIBILIDADE\n\n";
 
-        report += result.passed
-            ? "\n"
-            : " - FALHOU\n";
-    }
+    report
+        << "Microtestes executados: "
+        << t.executed << '\n';
 
-    report +=
-        "========================================\n";
+    report
+        << "Microtestes aprovados: "
+        << t.passed << '/'
+        << t.executed << '\n';
 
-    report +=
-        "Microtestes executados: " +
-        std::to_string(results.size()) +
-        "\n";
+    report
+        << "Aprovadas: "
+        << t.passed << '\n';
 
-    report +=
-        "Microtestes aprovados: " +
-        std::to_string(passed) +
-        "/" +
-        std::to_string(results.size()) +
-        "\n";
+    report
+        << "Falhas: "
+        << t.failed << "\n\n";
 
-    report +=
-        "Aprovadas: " +
-        std::to_string(passed) +
-        "\n";
+    report << t.details.str() << '\n';
 
-    report +=
-        "Falhas: " +
-        std::to_string(failed) +
-        "\n";
+    report
+        << "Microsoft UCRT real: NAO VERIFICADA\n";
 
-    report +=
-        "========================================\n";
+    report
+        << "RESULTADO: "
+        << (t.failed == 0 ? "APROVADO" : "REPROVADO")
+        << '\n';
 
-    report +=
-        failed == 0
-            ? "RESULTADO: APROVADO\n"
-            : "RESULTADO: REPROVADO\n";
-
-    report +=
-        "\nESCOPO DE COMPATIBILIDADE\n"
-        "========================================\n"
-        "Ambiente: Android NDK / Bionic\n"
-        "errno: equivalente POSIX/Bionic\n"
-        "strerror: equivalente POSIX/Bionic\n"
-        "perror: equivalente POSIX/Bionic\n"
-        "strerror_s: wrapper de compatibilidade do projeto\n"
-        "_get_errno: wrapper de compatibilidade do projeto\n"
-        "_set_errno: wrapper de compatibilidade do projeto\n"
-        "_get_doserrno: emulacao local thread_local\n"
-        "_set_doserrno: emulacao local thread_local\n"
-        "Microsoft UCRT: NAO SUBSTITUIDA\n"
-        "_doserrno Microsoft: NAO VERIFICADO\n"
-        "IAT do executavel: NAO ALTERADA\n"
-        "PES2019.exe: NAO EXECUTADO\n"
-        "Arquivos do usuario: NAO ACESSADOS\n"
-        "========================================\n";
-
-    return report;
+    return report.str();
 }
 
+} // namespace
+
 // ============================================================
-// JNI - ERROR UCRT
+// JNI
 // ============================================================
 
 extern "C"
 JNIEXPORT jstring JNICALL
 Java_com_pesnative_NativeRuntime_nativeUcrtErrorFunctionsReport(
     JNIEnv* env,
-    jobject
+    jobject /* thiz */
 ) {
-
-    if (env == nullptr) {
-        return nullptr;
-    }
-
     try {
-
-        const std::string report = buildReport();
+        const std::string report = runErrorTests();
 
         return env->NewStringUTF(
             report.c_str()
         );
 
     } catch (...) {
-
         const char* error =
             "PES 2019 NATIVE\n"
-            "TESTE ERROR UCRT\n"
-            "RESULTADO: REPROVADO\n"
-            "Falhas: 1\n"
-            "Erro interno ao gerar relatorio.\n";
+            "TESTE DAS FUNCOES ERROR UCRT\n"
+            "Falha interna inesperada no executor de testes.\n"
+            "Microsoft UCRT real: NAO VERIFICADA\n"
+            "RESULTADO: REPROVADO";
 
         return env->NewStringUTF(error);
     }
