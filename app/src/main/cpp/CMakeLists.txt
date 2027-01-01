@@ -1,88 +1,144 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project("pesnative")
+project(PES2019Native LANGUAGES C CXX)
 
-# ==================================================
-# CONFIGURAÇÃO DO C++
-# ==================================================
+# ============================================================
+# CONFIGURACAO DO PROJETO
+# ============================================================
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# ==================================================
+# ============================================================
 # BIBLIOTECA NATIVA PRINCIPAL
-# ==================================================
+# ============================================================
 
 add_library(
     pesnative
     SHARED
 
-    # Runtime principal
+    # --------------------------------------------------------
+    # RUNTIME PRINCIPAL
+    # --------------------------------------------------------
+
     native-lib.cpp
 
-    # Tradutor ARM64 / x86-64
+    # --------------------------------------------------------
+    # TRADUTOR ARM64 / X64
+    # --------------------------------------------------------
+
     Arm64Translator.cpp
     TranslatorTest.cpp
     X64Decoder.cpp
 
-    # Compatibilidade Windows
+    # --------------------------------------------------------
+    # COMPATIBILIDADE DE MEMORIA WINDOWS
+    # --------------------------------------------------------
+
     WindowsMemoryCompat.cpp
 
-    # Carregamento e sessão PE
+    # --------------------------------------------------------
+    # CARREGADOR PE
+    # --------------------------------------------------------
+
     PeLoader.cpp
     PeSession.cpp
 
-    # ==================================================
-    # TESTES UCRT
-    # ==================================================
+    # --------------------------------------------------------
+    # UCRT - CTYPE
+    # --------------------------------------------------------
 
-    # CTYPE
     native-lib-ucrt-ctype.cpp
 
-    # WCTYPE
+    # --------------------------------------------------------
+    # UCRT - WCTYPE
+    # --------------------------------------------------------
+
     native-lib-ucrt-wctype.cpp
 
-    # WCHAR
+    # --------------------------------------------------------
+    # UCRT - WCHAR
+    # --------------------------------------------------------
+
     native-lib-ucrt-wchar.cpp
 
-    # Conversão WCHAR
+    # --------------------------------------------------------
+    # UCRT - CONVERSAO WCHAR
+    # --------------------------------------------------------
+
     native-lib-ucrt-wchar-convert.cpp
 
-    # MULTIBYTE
+    # --------------------------------------------------------
+    # UCRT - MULTIBYTE
+    # --------------------------------------------------------
+
     native-lib-ucrt-multibyte.cpp
 
-    # LOCALE
+    # --------------------------------------------------------
+    # UCRT - LOCALE
+    # --------------------------------------------------------
+
     native-lib-ucrt-locale.cpp
 
-    # ENVIRONMENT
+    # --------------------------------------------------------
+    # UCRT - ENVIRONMENT
+    # --------------------------------------------------------
+
     native-lib-ucrt-environment.cpp
 
-    # PROCESS
+    # --------------------------------------------------------
+    # UCRT - PROCESS
+    # --------------------------------------------------------
+
     native-lib-ucrt-process.cpp
 
-    # THREADS
+    # --------------------------------------------------------
+    # UCRT - THREADS
+    # --------------------------------------------------------
+
     native-lib-ucrt-threads.cpp
 
-    # FILESYSTEM
+    # --------------------------------------------------------
+    # UCRT - FILESYSTEM
+    # --------------------------------------------------------
+
     native-lib-ucrt-filesystem.cpp
 
-    # ERROR
+    # --------------------------------------------------------
+    # UCRT - ERROR
+    # --------------------------------------------------------
+
     native-lib-ucrt-error.cpp
 
-    # SIGNAL
+    # --------------------------------------------------------
+    # UCRT - SIGNAL
+    # --------------------------------------------------------
+
     native-lib-ucrt-signal.cpp
 
-    # SEARCH / SORT
+    # --------------------------------------------------------
+    # UCRT - SEARCH / SORT
+    # --------------------------------------------------------
+
     native-lib-ucrt-search-sort.cpp
 
-    # CONIO
+    # --------------------------------------------------------
+    # UCRT - CONIO
+    # --------------------------------------------------------
+
     native-lib-ucrt-conio.cpp
+
+    # --------------------------------------------------------
+    # UCRT - RUNTIME
+    # --------------------------------------------------------
+
+    native-lib-ucrt-runtime.cpp
 )
 
-# ==================================================
-# DIRETÓRIOS DE INCLUSÃO
-# ==================================================
+# ============================================================
+# DIRETORIOS DE INCLUSAO
+# ============================================================
 
 target_include_directories(
     pesnative
@@ -90,28 +146,42 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-# ==================================================
-# BIBLIOTECA ANDROID LOG
-# ==================================================
+# ============================================================
+# DEFINICOES DE COMPILACAO
+# ============================================================
 
-find_library(
-    android-log-lib
-    log
-)
-
-# ==================================================
-# VINCULAÇÃO DAS BIBLIOTECAS
-# ==================================================
-
-target_link_libraries(
+target_compile_definitions(
     pesnative
     PRIVATE
-    ${android-log-lib}
+
+    PESNATIVE_ANDROID=1
+    PESNATIVE_UCRT_TESTS=1
+
+    # Threads
+    PESNATIVE_UCRT_THREADS=1
+
+    # Filesystem
+    PESNATIVE_UCRT_FILESYSTEM=1
+
+    # Error
+    PESNATIVE_UCRT_ERROR=1
+
+    # Signal
+    PESNATIVE_UCRT_SIGNAL=1
+
+    # Search / Sort
+    PESNATIVE_UCRT_SEARCH_SORT=1
+
+    # CONIO
+    PESNATIVE_UCRT_CONIO=1
+
+    # Runtime
+    PESNATIVE_UCRT_RUNTIME=1
 )
 
-# ==================================================
-# OPÇÕES DE COMPILAÇÃO
-# ==================================================
+# ============================================================
+# OPCOES DE COMPILACAO C++
+# ============================================================
 
 target_compile_options(
     pesnative
@@ -122,73 +192,56 @@ target_compile_options(
     -Wno-unused-parameter
 )
 
-# ==================================================
-# DEFINIÇÕES DE COMPILAÇÃO
-# ==================================================
+# ============================================================
+# BIBLIOTECAS ANDROID
+# ============================================================
 
-target_compile_definitions(
-    pesnative
-    PRIVATE
-
-    # Plataforma
-    PESNATIVE_ANDROID=1
-
-    # Testes UCRT
-    PESNATIVE_UCRT_TESTS=1
-
-    # THREADS
-    PESNATIVE_UCRT_THREADS=1
-
-    # FILESYSTEM
-    PESNATIVE_UCRT_FILESYSTEM=1
-
-    # ERROR
-    PESNATIVE_UCRT_ERROR=1
-
-    # SIGNAL
-    PESNATIVE_UCRT_SIGNAL=1
-
-    # SEARCH / SORT
-    PESNATIVE_UCRT_SEARCH_SORT=1
-
-    # CONIO
-    PESNATIVE_UCRT_CONIO=1
+find_library(
+    ANDROID_LOG_LIBRARY
+    log
 )
 
-# ==================================================
-# MENSAGENS DE CONFIGURAÇÃO
-# ==================================================
+target_link_libraries(
+    pesnative
+    PRIVATE
+    ${ANDROID_LOG_LIBRARY}
+)
+
+# ============================================================
+# CONFIGURACAO DOS MODULOS
+# ============================================================
 
 message(STATUS "========================================")
-message(STATUS "PES 2019 NATIVE - CONFIGURACAO NATIVA")
+message(STATUS "PES 2019 NATIVE - CONFIGURACAO CMAKE")
 message(STATUS "========================================")
 
-message(STATUS "Projeto: pesnative")
+message(STATUS "Arquitetura alvo: Android ARM64")
 message(STATUS "Linguagem: C++17")
-message(STATUS "Plataforma: Android")
-message(STATUS "Arquitetura esperada: ARM64")
-message(STATUS "Biblioteca: libpesnative.so")
+message(STATUS "Biblioteca: pesnative")
 
-message(STATUS "Tradutor ARM64 / x86-64: habilitado")
-message(STATUS "Compatibilidade Windows: habilitada")
-message(STATUS "Carregador PE: habilitado")
+message(STATUS "Tradutor ARM64/X64: ENABLED")
+message(STATUS "Windows Memory Compatibility: ENABLED")
+message(STATUS "PE Loader: ENABLED")
+message(STATUS "PE Session: ENABLED")
 
-message(STATUS "UCRT CTYPE: habilitado")
-message(STATUS "UCRT WCTYPE: habilitado")
-message(STATUS "UCRT WCHAR: habilitado")
-message(STATUS "UCRT WCHAR CONVERT: habilitado")
-message(STATUS "UCRT MULTIBYTE: habilitado")
-message(STATUS "UCRT LOCALE: habilitado")
-message(STATUS "UCRT ENVIRONMENT: habilitado")
-message(STATUS "UCRT PROCESS: habilitado")
-message(STATUS "UCRT THREADS: habilitado")
-message(STATUS "UCRT HEAP: habilitado no runtime principal")
-message(STATUS "UCRT FILESYSTEM: habilitado")
-message(STATUS "UCRT ERROR: habilitado")
-message(STATUS "UCRT SIGNAL: habilitado")
-message(STATUS "UCRT SEARCH / SORT: habilitado")
-message(STATUS "UCRT CONIO virtual: habilitado")
+message(STATUS "UCRT CTYPE: ENABLED")
+message(STATUS "UCRT WCTYPE: ENABLED")
+message(STATUS "UCRT WCHAR: ENABLED")
+message(STATUS "UCRT WCHAR CONVERT: ENABLED")
+message(STATUS "UCRT MULTIBYTE: ENABLED")
+message(STATUS "UCRT LOCALE: ENABLED")
+message(STATUS "UCRT ENVIRONMENT: ENABLED")
+message(STATUS "UCRT PROCESS: ENABLED")
+message(STATUS "UCRT THREADS: ENABLED")
+message(STATUS "UCRT FILESYSTEM: ENABLED")
+message(STATUS "UCRT ERROR: ENABLED")
+message(STATUS "UCRT SIGNAL: ENABLED")
+message(STATUS "UCRT SEARCH/SORT: ENABLED")
+message(STATUS "UCRT CONIO: ENABLED")
+message(STATUS "UCRT RUNTIME: ENABLED")
+
+message(STATUS "Heap tests: INCLUDED IN native-lib.cpp")
 
 message(STATUS "========================================")
-message(STATUS "Configuracao CMake concluida")
+message(STATUS "PES 2019 NATIVE - CMAKE CONFIGURED")
 message(STATUS "========================================")
