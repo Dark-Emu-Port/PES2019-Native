@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# ======================================================
+# BIBLIOTECA NATIVA PRINCIPAL
+# ======================================================
+
 add_library(
     pesnative
     SHARED
@@ -64,6 +68,11 @@ add_library(
     # TESTES UCRT - SIGNAL
     # ==================================================
     native-lib-ucrt-signal.cpp
+
+    # ==================================================
+    # TESTES UCRT - SEARCH / SORT
+    # ==================================================
+    native-lib-ucrt-search-sort.cpp
 )
 
 # ======================================================
@@ -110,12 +119,15 @@ target_compile_options(
 target_compile_definitions(
     pesnative
     PRIVATE
+
     PESNATIVE_ANDROID=1
+
     PESNATIVE_UCRT_TESTS=1
     PESNATIVE_UCRT_THREADS=1
     PESNATIVE_UCRT_FILESYSTEM=1
     PESNATIVE_UCRT_ERROR=1
     PESNATIVE_UCRT_SIGNAL=1
+    PESNATIVE_UCRT_SEARCH_SORT=1
 )
 
 # ======================================================
@@ -151,6 +163,10 @@ message(STATUS "Testes THREADS: Incluidos")
 message(STATUS "Testes FILESYSTEM: Incluidos")
 message(STATUS "Testes ERROR: Incluidos")
 message(STATUS "Testes SIGNAL: Incluidos")
+message(STATUS "Testes SEARCH / SORT: Incluidos")
+
+message(STATUS "APIs SEARCH / SORT: qsort e bsearch")
+message(STATUS "Implementacao exercitada no Android: Bionic")
 
 message(STATUS "Teste HEAP UCRT: JNI incluido em native-lib.cpp")
 
