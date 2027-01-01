@@ -12,6 +12,8 @@
 
 namespace {
 
+constexpr int EXPECTED_TESTS = 29;
+
 int passed = 0;
 int failed = 0;
 
@@ -62,7 +64,10 @@ int compareFloat(const void* a, const void* b) {
     return (x > y) - (x < y);
 }
 
-bool sortedAscending(const int* values, size_t count) {
+bool sortedAscending(
+    const int* values,
+    size_t count
+) {
     for (size_t i = 1; i < count; ++i) {
         if (values[i - 1] > values[i]) {
             return false;
@@ -72,7 +77,10 @@ bool sortedAscending(const int* values, size_t count) {
     return true;
 }
 
-bool sortedDescending(const int* values, size_t count) {
+bool sortedDescending(
+    const int* values,
+    size_t count
+) {
     for (size_t i = 1; i < count; ++i) {
         if (values[i - 1] < values[i]) {
             return false;
@@ -91,12 +99,16 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
     jobject
 ) {
 
+    // Reinicialização para cada execução.
     passed = 0;
     failed = 0;
 
     std::string details;
 
-    // 01 - Ordenação crescente.
+    // ==================================================
+    // 01 - Ordenação crescente
+    // ==================================================
+
     {
         int values[] = {9, 2, 7, 1, 5};
 
@@ -109,7 +121,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 02 - Ordenação decrescente.
+    // ==================================================
+    // 02 - Ordenação decrescente
+    // ==================================================
+
     {
         int values[] = {1, 8, 3, 9, 2};
 
@@ -122,7 +137,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 03 - Elementos duplicados.
+    // ==================================================
+    // 03 - Elementos duplicados
+    // ==================================================
+
     {
         int values[] = {4, 2, 4, 1, 2, 4};
 
@@ -137,7 +155,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 04 - Array unitário.
+    // ==================================================
+    // 04 - Array unitário
+    // ==================================================
+
     {
         int values[] = {42};
 
@@ -150,7 +171,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 05 - Array com zero elementos.
+    // ==================================================
+    // 05 - Array vazio
+    // ==================================================
+
     {
         int value = 10;
 
@@ -163,7 +187,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 06 - Valores negativos, zero e positivos.
+    // ==================================================
+    // 06 - Negativos, zero e positivos
+    // ==================================================
+
     {
         int values[] = {0, -8, 7, -2, 3};
 
@@ -179,13 +206,20 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 07 - bsearch encontra primeiro valor.
+    // ==================================================
+    // 07 - Busca primeiro elemento
+    // ==================================================
+
     {
         int values[] = {1, 3, 5, 7, 9};
         int key = 1;
 
         void* result = bsearch(
-            &key, values, 5, sizeof(int), compareInt
+            &key,
+            values,
+            5,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -196,13 +230,20 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 08 - bsearch encontra elemento intermediário.
+    // ==================================================
+    // 08 - Busca elemento intermediário
+    // ==================================================
+
     {
         int values[] = {1, 3, 5, 7, 9};
         int key = 5;
 
         void* result = bsearch(
-            &key, values, 5, sizeof(int), compareInt
+            &key,
+            values,
+            5,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -213,13 +254,20 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 09 - bsearch encontra último valor.
+    // ==================================================
+    // 09 - Busca último elemento
+    // ==================================================
+
     {
         int values[] = {1, 3, 5, 7, 9};
         int key = 9;
 
         void* result = bsearch(
-            &key, values, 5, sizeof(int), compareInt
+            &key,
+            values,
+            5,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -230,13 +278,20 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 10 - bsearch não encontra valor.
+    // ==================================================
+    // 10 - Busca inexistente
+    // ==================================================
+
     {
         int values[] = {1, 3, 5, 7, 9};
         int key = 4;
 
         void* result = bsearch(
-            &key, values, 5, sizeof(int), compareInt
+            &key,
+            values,
+            5,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -246,29 +301,44 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 11 - Busca em array unitário.
+    // ==================================================
+    // 11 - Busca array unitário
+    // ==================================================
+
     {
         int values[] = {11};
         int key = 11;
 
         void* result = bsearch(
-            &key, values, 1, sizeof(int), compareInt
+            &key,
+            values,
+            1,
+            sizeof(int),
+            compareInt
         );
 
         check(
             "11 Busca array unitario",
-            result != nullptr,
+            result != nullptr &&
+            *static_cast<int*>(result) == 11,
             details
         );
     }
 
-    // 12 - Busca em array vazio.
+    // ==================================================
+    // 12 - Busca array vazio
+    // ==================================================
+
     {
         int value = 10;
         int key = 10;
 
         void* result = bsearch(
-            &key, &value, 0, sizeof(int), compareInt
+            &key,
+            &value,
+            0,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -278,13 +348,20 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 13 - Pesquisa de valor negativo.
+    // ==================================================
+    // 13 - Pesquisa valor negativo
+    // ==================================================
+
     {
         int values[] = {-9, -5, -1, 0, 4};
         int key = -5;
 
         void* result = bsearch(
-            &key, values, 5, sizeof(int), compareInt
+            &key,
+            values,
+            5,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -295,11 +372,21 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 14 - Ordenação de floats.
-    {
-        float values[] = {3.5f, -2.0f, 8.1f, 0.0f};
+    // ==================================================
+    // 14 - Ordenação de floats
+    // ==================================================
 
-        qsort(values, 4, sizeof(float), compareFloat);
+    {
+        float values[] = {
+            3.5f, -2.0f, 8.1f, 0.0f
+        };
+
+        qsort(
+            values,
+            4,
+            sizeof(float),
+            compareFloat
+        );
 
         check(
             "14 Ordenacao float",
@@ -311,13 +398,23 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 15 - Pesquisa de float.
+    // ==================================================
+    // 15 - Pesquisa de float
+    // ==================================================
+
     {
-        float values[] = {-2.0f, 0.0f, 3.5f, 8.1f};
+        float values[] = {
+            -2.0f, 0.0f, 3.5f, 8.1f
+        };
+
         float key = 3.5f;
 
         void* result = bsearch(
-            &key, values, 4, sizeof(float), compareFloat
+            &key,
+            values,
+            4,
+            sizeof(float),
+            compareFloat
         );
 
         check(
@@ -328,7 +425,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 16 - Ordenação de estruturas.
+    // ==================================================
+    // 16 - Ordenação de estruturas
+    // ==================================================
+
     {
         Record values[] = {
             {30, 1},
@@ -336,7 +436,12 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
             {20, 3}
         };
 
-        qsort(values, 3, sizeof(Record), compareRecord);
+        qsort(
+            values,
+            3,
+            sizeof(Record),
+            compareRecord
+        );
 
         check(
             "16 Ordenacao de estruturas",
@@ -347,7 +452,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 17 - Busca de estrutura.
+    // ==================================================
+    // 17 - Busca de estrutura
+    // ==================================================
+
     {
         Record values[] = {
             {10, 2},
@@ -373,7 +481,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 18 - Array de tamanho dois.
+    // ==================================================
+    // 18 - Array tamanho dois
+    // ==================================================
+
     {
         int values[] = {9, 1};
 
@@ -381,12 +492,16 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
 
         check(
             "18 Array tamanho dois",
-            values[0] == 1 && values[1] == 9,
+            values[0] == 1 &&
+            values[1] == 9,
             details
         );
     }
 
-    // 19 - Array já ordenado.
+    // ==================================================
+    // 19 - Array já ordenado
+    // ==================================================
+
     {
         int values[] = {1, 2, 3, 4, 5};
 
@@ -399,7 +514,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 20 - Array em ordem inversa.
+    // ==================================================
+    // 20 - Array em ordem inversa
+    // ==================================================
+
     {
         int values[] = {5, 4, 3, 2, 1};
 
@@ -412,7 +530,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 21 - Preservação da quantidade de elementos.
+    // ==================================================
+    // 21 - Integridade da quantidade
+    // ==================================================
+
     {
         int values[] = {5, 1, 4, 2, 3};
 
@@ -431,9 +552,14 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 22 - Preservação dos extremos.
+    // ==================================================
+    // 22 - Preservação dos extremos
+    // ==================================================
+
     {
-        int values[] = {100, -100, 50, -50, 0};
+        int values[] = {
+            100, -100, 50, -50, 0
+        };
 
         qsort(values, 5, sizeof(int), compareInt);
 
@@ -445,7 +571,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 23 - Comparador com igualdade.
+    // ==================================================
+    // 23 - Comparador igualdade
+    // ==================================================
+
     {
         int a = 7;
         int b = 7;
@@ -457,7 +586,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 24 - Comparador menor.
+    // ==================================================
+    // 24 - Comparador menor
+    // ==================================================
+
     {
         int a = 2;
         int b = 9;
@@ -469,7 +601,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 25 - Comparador maior.
+    // ==================================================
+    // 25 - Comparador maior
+    // ==================================================
+
     {
         int a = 9;
         int b = 2;
@@ -481,13 +616,23 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 26 - Pesquisa em array com duplicados.
+    // ==================================================
+    // 26 - Busca com duplicados
+    // ==================================================
+
     {
-        int values[] = {2, 2, 2, 5, 5, 8};
+        int values[] = {
+            2, 2, 2, 5, 5, 8
+        };
+
         int key = 5;
 
         void* result = bsearch(
-            &key, values, 6, sizeof(int), compareInt
+            &key,
+            values,
+            6,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -498,7 +643,10 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 27 - Ordenação de array maior.
+    // ==================================================
+    // 27 - Array de 1024 elementos
+    // ==================================================
+
     {
         std::vector<int> values(1024);
 
@@ -517,12 +665,18 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
 
         check(
             "27 Array de 1024 elementos",
-            sortedAscending(values.data(), values.size()),
+            sortedAscending(
+                values.data(),
+                values.size()
+            ),
             details
         );
     }
 
-    // 28 - Busca no array maior.
+    // ==================================================
+    // 28 - Busca array de 1024 elementos
+    // ==================================================
+
     {
         std::vector<int> values(1024);
 
@@ -548,15 +702,30 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    // 29 - Integridade após ordenação e pesquisa.
+    // ==================================================
+    // 29 - Integridade ordenação e pesquisa
+    // ==================================================
+
     {
-        int values[] = {8, 3, 6, 1, 9, 2};
-        qsort(values, 6, sizeof(int), compareInt);
+        int values[] = {
+            8, 3, 6, 1, 9, 2
+        };
+
+        qsort(
+            values,
+            6,
+            sizeof(int),
+            compareInt
+        );
 
         int key = 6;
 
         void* result = bsearch(
-            &key, values, 6, sizeof(int), compareInt
+            &key,
+            values,
+            6,
+            sizeof(int),
+            compareInt
         );
 
         check(
@@ -568,33 +737,56 @@ Java_com_pesnative_NativeRuntime_nativeUcrtSearchSortFunctionsReport(
         );
     }
 
-    char report[8192];
+    // ==================================================
+    // GERAÇÃO DO RELATÓRIO
+    // ==================================================
+
+    const int executed = passed + failed;
+
+    const bool approved =
+        passed == EXPECTED_TESTS &&
+        failed == 0 &&
+        executed == EXPECTED_TESTS;
 
     const char* result =
-        (passed == 29 && failed == 0)
-        ? "APROVADO"
-        : "REPROVADO";
+        approved ? "APROVADO" : "REPROVADO";
+
+    char report[8192];
 
     std::snprintf(
         report,
         sizeof(report),
+
         "PES 2019 NATIVE\n"
         "TESTE DAS FUNCOES SEARCH / SORT UCRT\n\n"
+
         "Ambiente: Android NDK / Bionic / ARM64\n"
         "APIs exercitadas: qsort(), bsearch()\n"
         "Implementacao exercitada: biblioteca C Bionic\n"
         "Microsoft UCRT real: NAO VERIFICADA\n\n"
-        "%s\n\n"
+
+        "Detalhes dos testes:\n"
         "%s\n"
-        "Microtestes aprovados: %d/29\n"
+
+        "Microtestes executados: %d/%d\n"
+        "Microtestes aprovados: %d/%d\n"
         "Falhas: %d\n\n"
+
         "IAT alterada: NAO\n"
         "Executavel PES 2019 iniciado: NAO\n\n"
+
         "RESULTADO: %s",
+
         details.c_str(),
-        "Detalhes dos testes:",
+
+        executed,
+        EXPECTED_TESTS,
+
         passed,
+        EXPECTED_TESTS,
+
         failed,
+
         result
     );
 
