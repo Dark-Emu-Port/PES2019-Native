@@ -861,10 +861,7 @@ object NativeRuntime {
                 report.contains("RESULTADO: APROVADO") &&
                 !report.contains("RESULTADO: REPROVADO") &&
                 requiredResults.all { result ->
-                    report.contains(
-                        result,
-                        ignoreCase = true
-                    )
+                    report.contains(result, ignoreCase = true)
                 }
 
             if (approved) {
@@ -901,9 +898,7 @@ object NativeRuntime {
         return try {
 
             val report =
-                nativeUcrtFilesystemFunctionsReport(
-                    cacheDirectory
-                )
+                nativeUcrtFilesystemFunctionsReport(cacheDirectory)
 
             val approved =
                 report.contains(
@@ -957,7 +952,19 @@ object NativeRuntime {
                     ignoreCase = true
                 ) &&
                 report.contains(
+                    "Microtestes executados: 26",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes aprovados: 26/26",
+                    ignoreCase = true
+                ) &&
+                report.contains(
                     "Falhas: 0",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microsoft UCRT real: NAO VERIFICADA",
                     ignoreCase = true
                 )
 
@@ -1124,7 +1131,7 @@ object NativeRuntime {
                     ignoreCase = true
                 )
 
-            // O CONIO virtual não marca funções Microsoft UCRT.
+            // CONIO virtual: não marca funções Microsoft UCRT.
             @Suppress("UNUSED_VARIABLE")
             val virtualShimApproved = approved
 
@@ -1386,11 +1393,7 @@ object NativeRuntime {
         }
 
         return try {
-            nativeFillMemoryPattern(
-                address,
-                size,
-                seed
-            )
+            nativeFillMemoryPattern(address, size, seed)
         } catch (e: UnsatisfiedLinkError) {
             false
         } catch (e: Exception) {
@@ -1412,11 +1415,7 @@ object NativeRuntime {
         }
 
         return try {
-            nativeVerifyMemoryPattern(
-                address,
-                size,
-                seed
-            )
+            nativeVerifyMemoryPattern(address, size, seed)
         } catch (e: UnsatisfiedLinkError) {
             false
         } catch (e: Exception) {
@@ -1561,10 +1560,7 @@ object NativeRuntime {
         }
 
         return try {
-            nativeRequestSumTaskWithLimit(
-                id,
-                limit
-            )
+            nativeRequestSumTaskWithLimit(id, limit)
         } catch (e: UnsatisfiedLinkError) {
             false
         } catch (e: Exception) {
@@ -1779,8 +1775,6 @@ object NativeRuntime {
 
         if (legacyWorkerId <= 0) return 0L
 
-        return getNativeThreadIterations(
-            legacyWorkerId
-        )
+        return getNativeThreadIterations(legacyWorkerId)
     }
 }
