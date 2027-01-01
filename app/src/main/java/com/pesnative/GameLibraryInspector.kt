@@ -16,6 +16,7 @@ object GameLibraryInspector {
     private const val MAX_EXPORTS = 100000
     private const val MAX_STRING = 512
     private const val MAX_FORWARD_DEPTH = 32
+    private const val TARGET_ARCHITECTURE = "AMD64 / x86-64"
 
     data class LibraryInfo(
         val name: String,
@@ -85,27 +86,67 @@ object GameLibraryInspector {
     }
 
     private val windowsLibraries = setOf(
-        "kernel32.dll", "kernelbase.dll", "ntdll.dll",
-        "user32.dll", "gdi32.dll", "gdi32full.dll",
-        "advapi32.dll", "shell32.dll", "shlwapi.dll",
-        "ole32.dll", "oleaut32.dll", "combase.dll",
-        "comdlg32.dll", "comctl32.dll", "rpcrt4.dll",
-        "ws2_32.dll", "winmm.dll", "version.dll",
-        "imm32.dll", "setupapi.dll", "cfgmgr32.dll",
-        "bcrypt.dll", "crypt32.dll", "secur32.dll",
-        "wintrust.dll", "winhttp.dll", "wininet.dll",
-        "iphlpapi.dll", "mswsock.dll", "dnsapi.dll",
-        "dwmapi.dll", "uxtheme.dll", "psapi.dll",
-        "msvcrt.dll", "ucrtbase.dll", "normaliz.dll",
-        "dinput8.dll", "xinput1_4.dll", "dxgi.dll",
-        "d3d11.dll", "d3d9.dll", "d3dcompiler_47.dll"
+        "kernel32.dll",
+        "kernelbase.dll",
+        "ntdll.dll",
+        "user32.dll",
+        "gdi32.dll",
+        "gdi32full.dll",
+        "advapi32.dll",
+        "shell32.dll",
+        "shlwapi.dll",
+        "ole32.dll",
+        "oleaut32.dll",
+        "combase.dll",
+        "comdlg32.dll",
+        "comctl32.dll",
+        "rpcrt4.dll",
+        "ws2_32.dll",
+        "winmm.dll",
+        "version.dll",
+        "imm32.dll",
+        "setupapi.dll",
+        "cfgmgr32.dll",
+        "bcrypt.dll",
+        "crypt32.dll",
+        "secur32.dll",
+        "wintrust.dll",
+        "winhttp.dll",
+        "wininet.dll",
+        "iphlpapi.dll",
+        "mswsock.dll",
+        "dnsapi.dll",
+        "dwmapi.dll",
+        "uxtheme.dll",
+        "psapi.dll",
+        "msvcrt.dll",
+        "ucrtbase.dll",
+        "normaliz.dll",
+        "dinput8.dll",
+        "xinput1_4.dll",
+        "dxgi.dll",
+        "d3d11.dll",
+        "d3d9.dll",
+        "d3dcompiler_47.dll"
     )
 
     private fun normalize(name: String): String =
-        name.lowercase(Locale.ROOT)
+        name.trim().lowercase(Locale.ROOT)
+
+    private fun libraryName(name: String): String {
+        val normalized = normalize(name)
+
+        if (normalized.isBlank()) return ""
+
+        return if (normalized.endsWith(".dll")) {
+            normalized
+        } else {
+            "$normalized.dll"
+        }
+    }
 
     private fun isSystem(name: String): Boolean {
-        val n = normalize(name)
+        val n = libraryName(name)
 
         return n in windowsLibraries ||
             n.startsWith("api-ms-win-") ||
@@ -121,15 +162,23 @@ object GameLibraryInspector {
             else -> "Desconhecida (0x${machine.toString(16)})"
         }
 
+    // ==================================================
+    // LISTAGEM DAS DLLs
+    // ==================================================
+
     private fun listLibraries(
         context: Context,
         treeUri: Uri
     ): Map<String, LibraryInfo> {
 
-        val root = DocumentsContract.getTreeDocumentId(treeUri)
+        val root =
+            DocumentsContract.getTreeDocumentId(treeUri)
 
-        val children = DocumentsContract
-            .buildChildDocumentsUriUsingTree(treeUri, root)
+        val children =
+            DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri,
+                root
+            )
 
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -145,9 +194,12 @@ object GameLibraryInspector {
             null,
             null,
             null
-        ) ?: error("Não foi possível listar a pasta do jogo.")
+        ) ?: error(
+            "Não foi possível listar a pasta do jogo."
+        )
 
         cursor.use {
+
             while (it.moveToNext()) {
 
                 val id = it.getString(0)
@@ -161,10 +213,15 @@ object GameLibraryInspector {
                     continue
                 }
 
-                val uri = DocumentsContract
-                    .buildDocumentUriUsingTree(treeUri, id)
+                val uri =
+                    DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri,
+                        id
+                    )
 
-                result[normalize(name)] = LibraryInfo(
+                val key = libraryName(name)
+
+                result[key] = LibraryInfo(
                     name = name,
                     architecture = "Não analisada",
                     uri = uri
@@ -175,12 +232,19 @@ object GameLibraryInspector {
         return result
     }
 
+    // ==================================================
+    // LEITOR PE
+    // ==================================================
+
     private class PeReader(
         private val file: RandomAccessFile
     ) {
 
         private val length = file.length()
-        private val sections = mutableListOf<Section>()
+
+        private val sections =
+            mutableListOf<Section>()
+
         private var headers = 0L
 
         private fun read(
@@ -207,38 +271,50 @@ object GameLibraryInspector {
         }
 
         private fun u16(
-            b: ByteBuffer,
-            i: Int
+            buffer: ByteBuffer,
+            index: Int
         ): Int =
-            b.getShort(i).toInt() and 0xFFFF
+            buffer.getShort(index).toInt() and 0xFFFF
 
         private fun u32(
-            b: ByteBuffer,
-            i: Int
+            buffer: ByteBuffer,
+            index: Int
         ): Long =
-            b.getInt(i).toLong() and 0xFFFFFFFFL
+            buffer.getInt(index).toLong() and 0xFFFFFFFFL
 
         private fun offset(
             rva: Long,
             size: Int
         ): Long {
 
-            require(rva > 0 && size > 0)
+            require(rva > 0 && size > 0) {
+                "RVA ou tamanho inválido."
+            }
 
-            if (rva < headers && size <= headers - rva) {
+            if (
+                rva < headers &&
+                size.toLong() <= headers - rva
+            ) {
                 return rva
             }
 
             val section = sections.firstOrNull {
+
                 rva >= it.va &&
                     rva - it.va < it.rawSize
+
             } ?: error(
                 "RVA não localizado: 0x${rva.toString(16)}"
             )
 
             val delta = rva - section.va
 
-            require(size.toLong() <= section.rawSize - delta)
+            require(
+                delta <= section.rawSize &&
+                    size.toLong() <= section.rawSize - delta
+            ) {
+                "Leitura ultrapassa os limites da seção PE."
+            }
 
             return section.raw + delta
         }
@@ -258,6 +334,7 @@ object GameLibraryInspector {
                 val value = at(rva + i, 1).get(0)
 
                 if (value == 0.toByte()) {
+
                     return bytes.toByteArray()
                         .toString(Charsets.US_ASCII)
                 }
@@ -265,8 +342,14 @@ object GameLibraryInspector {
                 bytes.add(value)
             }
 
-            error("Texto de exportação sem terminador.")
+            error(
+                "Texto de exportação sem terminador."
+            )
         }
+
+        // ==================================================
+        // LEITURA DA TABELA DE EXPORTAÇÕES
+        // ==================================================
 
         fun parse(): ExportTable {
 
@@ -277,6 +360,7 @@ object GameLibraryInspector {
             }
 
             val peOffset = u32(dos, 0x3C)
+
             val coff = read(peOffset, 24)
 
             require(coff.getInt(0) == 0x00004550) {
@@ -284,11 +368,16 @@ object GameLibraryInspector {
             }
 
             val arch = architecture(u16(coff, 4))
-            val count = u16(coff, 6)
+            val sectionCount = u16(coff, 6)
             val optionalSize = u16(coff, 20)
 
-            require(count in 1..MAX_SECTIONS)
-            require(optionalSize >= 64)
+            require(sectionCount in 1..MAX_SECTIONS) {
+                "Quantidade de seções inválida."
+            }
+
+            require(optionalSize >= 64) {
+                "Optional Header inválido."
+            }
 
             val optional = read(
                 peOffset + 24,
@@ -297,16 +386,24 @@ object GameLibraryInspector {
 
             val magic = u16(optional, 0)
 
-            require(magic == 0x10B || magic == 0x20B)
+            require(
+                magic == 0x10B ||
+                    magic == 0x20B
+            ) {
+                "Formato PE32/PE32+ não suportado."
+            }
 
             headers = u32(optional, 60)
 
+            val sectionTableOffset =
+                peOffset + 24 + optionalSize
+
             val sectionTable = read(
-                peOffset + 24 + optionalSize,
-                count * 40
+                sectionTableOffset,
+                sectionCount * 40
             )
 
-            for (i in 0 until count) {
+            for (i in 0 until sectionCount) {
 
                 val base = i * 40
 
@@ -323,35 +420,65 @@ object GameLibraryInspector {
             val countOffset =
                 if (magic == 0x20B) 108 else 92
 
-            val directory =
+            val directoryOffset =
                 if (magic == 0x20B) 112 else 96
 
-            val names = mutableMapOf<String, Export>()
-            val ordinals = mutableMapOf<Long, Export>()
+            val names =
+                mutableMapOf<String, Export>()
+
+            val ordinals =
+                mutableMapOf<Long, Export>()
+
+            if (optionalSize < countOffset + 4) {
+                return ExportTable(
+                    arch,
+                    names,
+                    ordinals
+                )
+            }
+
+            val directoryCount =
+                u32(optional, countOffset)
+
+            if (directoryCount == 0L) {
+                return ExportTable(
+                    arch,
+                    names,
+                    ordinals
+                )
+            }
+
+            require(optionalSize >= directoryOffset + 8) {
+                "Diretório de exportações incompleto."
+            }
+
+            val exportRva =
+                u32(optional, directoryOffset)
+
+            val exportSize =
+                u32(optional, directoryOffset + 4)
 
             if (
-                optionalSize < countOffset + 4 ||
-                u32(optional, countOffset) == 0L
+                exportRva == 0L ||
+                exportSize == 0L
             ) {
-                return ExportTable(arch, names, ordinals)
+                return ExportTable(
+                    arch,
+                    names,
+                    ordinals
+                )
             }
 
-            require(optionalSize >= directory + 8)
-
-            val exportRva = u32(optional, directory)
-            val exportSize = u32(optional, directory + 4)
-
-            if (exportRva == 0L || exportSize == 0L) {
-                return ExportTable(arch, names, ordinals)
+            require(exportSize >= 40) {
+                "Diretório de exportações inválido."
             }
-
-            require(exportSize >= 40)
 
             val dir = at(exportRva, 40)
 
             val ordinalBase = u32(dir, 16)
             val functionCount = u32(dir, 20)
             val nameCount = u32(dir, 24)
+
             val functionsRva = u32(dir, 28)
             val namesRva = u32(dir, 32)
             val indexesRva = u32(dir, 36)
@@ -363,7 +490,29 @@ object GameLibraryInspector {
                 "Limite de exportações excedido."
             }
 
-            val entries = mutableMapOf<Long, Export>()
+            require(
+                nameCount == 0L ||
+                    (
+                        namesRva != 0L &&
+                            indexesRva != 0L
+                    )
+            ) {
+                "Tabela de nomes de exportação inválida."
+            }
+
+            require(
+                functionCount == 0L ||
+                    functionsRva != 0L
+            ) {
+                "Tabela de funções de exportação inválida."
+            }
+
+            val entries =
+                mutableMapOf<Long, Export>()
+
+            // ----------------------------------------------
+            // Exportações por índice e ordinal
+            // ----------------------------------------------
 
             for (i in 0 until functionCount.toInt()) {
 
@@ -383,11 +532,19 @@ object GameLibraryInspector {
                     null
                 }
 
-                val entry = Export(rva, forwarder)
+                val entry = Export(
+                    rva = rva,
+                    forwarder = forwarder
+                )
 
                 entries[i.toLong()] = entry
+
                 ordinals[ordinalBase + i] = entry
             }
+
+            // ----------------------------------------------
+            // Exportações por nome
+            // ----------------------------------------------
 
             for (i in 0 until nameCount.toInt()) {
 
@@ -401,14 +558,27 @@ object GameLibraryInspector {
                     0
                 )
 
-                val entry = entries[index.toLong()] ?: continue
+                val entry =
+                    entries[index.toLong()] ?: continue
 
-                names[ascii(nameRva)] = entry
+                val name = ascii(nameRva)
+
+                if (name.isNotEmpty()) {
+                    names[name] = entry
+                }
             }
 
-            return ExportTable(arch, names, ordinals)
+            return ExportTable(
+                architecture = arch,
+                names = names,
+                ordinals = ordinals
+            )
         }
     }
+
+    // ==================================================
+    // CÓPIA E LEITURA DAS DLLs
+    // ==================================================
 
     private fun readExports(
         context: Context,
@@ -422,6 +592,7 @@ object GameLibraryInspector {
         )
 
         try {
+
             val input = context.contentResolver
                 .openInputStream(library.uri)
                 ?: error(
@@ -433,6 +604,7 @@ object GameLibraryInspector {
                 temp.outputStream().use { target ->
 
                     val buffer = ByteArray(65536)
+
                     var total = 0L
 
                     while (true) {
@@ -440,6 +612,7 @@ object GameLibraryInspector {
                         val count = source.read(buffer)
 
                         if (count < 0) break
+
                         if (count == 0) continue
 
                         total += count
@@ -448,7 +621,11 @@ object GameLibraryInspector {
                             "DLL excede o limite de 512 MB."
                         }
 
-                        target.write(buffer, 0, count)
+                        target.write(
+                            buffer,
+                            0,
+                            count
+                        )
                     }
                 }
             }
@@ -462,45 +639,110 @@ object GameLibraryInspector {
         }
     }
 
-    private fun libraryName(name: String): String {
-
-        val normalized = normalize(name.trim())
-
-        return if (normalized.endsWith(".dll")) {
-            normalized
-        } else {
-            "$normalized.dll"
-        }
-    }
+    // ==================================================
+    // INSPEÇÃO PRINCIPAL
+    // ==================================================
 
     fun inspect(
         context: Context,
         treeUri: Uri,
         importedNames: List<String>,
         fileName: String = "PES2019.exe",
-        imports: List<PeAnalyzer.ImportedLibrary> = emptyList()
+        imports: List<PeAnalyzer.ImportedLibrary>
     ): InspectionResult {
 
         return try {
 
-            val libraries = listLibraries(context, treeUri)
+            // ----------------------------------------------
+            // 1. Inventário das DLLs locais
+            // ----------------------------------------------
 
-            val cache = mutableMapOf<String, ExportTable>()
-            val errors = mutableMapOf<String, String>()
+            val libraries = listLibraries(
+                context,
+                treeUri
+            )
+
+            val cache =
+                mutableMapOf<String, ExportTable>()
+
+            val errors =
+                mutableMapOf<String, String>()
+
+            // ----------------------------------------------
+            // 2. Agrupamento das funções importadas
+            //
+            // Corrige o problema de firstOrNull:
+            // todas as entradas da mesma DLL são agregadas.
+            // ----------------------------------------------
+
+            val functionsByDll =
+                linkedMapOf<
+                    String,
+                    MutableList<PeAnalyzer.ImportedFunction>
+                >()
+
+            for (library in imports) {
+
+                val key = libraryName(library.name)
+
+                if (key.isBlank()) continue
+
+                val destination =
+                    functionsByDll.getOrPut(key) {
+                        mutableListOf()
+                    }
+
+                destination.addAll(library.functions)
+            }
+
+            val importedNameKeys = importedNames
+                .map { libraryName(it) }
+                .filter { it.isNotBlank() }
+                .toSet()
+
+            val importKeys =
+                functionsByDll.keys.toSet()
+
+            // Usa as duas fontes para não descartar DLLs
+            // presentes somente em uma das listas.
+            val names = (
+                importedNames.map { libraryName(it) } +
+                    imports.map { libraryName(it.name) }
+                )
+                .filter { it.isNotBlank() }
+                .distinct()
+
+            val missingFromImports =
+                importedNameKeys - importKeys
+
+            val missingFromNames =
+                importKeys - importedNameKeys
+
+            // ----------------------------------------------
+            // 3. Carregamento com cache
+            // ----------------------------------------------
 
             fun load(name: String): ExportTable? {
 
-                val key = normalize(name)
+                val key = libraryName(name)
 
-                cache[key]?.let { return it }
+                cache[key]?.let {
+                    return it
+                }
 
-                if (key in errors) return null
+                if (key in errors) {
+                    return null
+                }
 
-                val lib = libraries[key] ?: return null
+                val library = libraries[key]
+                    ?: return null
 
                 return try {
 
-                    readExports(context, lib).also {
+                    readExports(
+                        context,
+                        library
+                    ).also {
                         cache[key] = it
                     }
 
@@ -513,32 +755,50 @@ object GameLibraryInspector {
                 }
             }
 
+            // ----------------------------------------------
+            // 4. Resolução de símbolos e encaminhamentos
+            // ----------------------------------------------
+
             fun resolve(
                 initialDll: String,
                 initialName: String?,
                 initialOrdinal: Long?
             ): Resolution {
 
-                var dll = normalize(initialDll)
+                var dll = libraryName(initialDll)
                 var symbol = initialName
                 var ordinal = initialOrdinal
 
-                val visited = mutableSetOf<String>()
-                val chain = mutableListOf<String>()
+                val visited =
+                    mutableSetOf<String>()
+
+                val chain =
+                    mutableListOf<String>()
 
                 for (depth in 0 until MAX_FORWARD_DEPTH) {
 
-                    val label = symbol ?: "#${ordinal ?: "?"}"
+                    val label =
+                        symbol ?: "#${ordinal ?: "?"}"
+
                     val node = "$dll!$label"
 
                     chain.add(node)
 
                     if (!visited.add(node)) {
+
                         return Resolution(
-                            ResolutionStatus.CYCLE,
-                            chain.joinToString(" -> ")
+                            status = ResolutionStatus.CYCLE,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
                     }
+
+                    // --------------------------------------
+                    // DLL ausente
+                    // --------------------------------------
 
                     if (dll !in libraries) {
 
@@ -558,31 +818,66 @@ object GameLibraryInspector {
                         )
                     }
 
+                    // --------------------------------------
+                    // Leitura da tabela de exports
+                    // --------------------------------------
+
                     val table = load(dll)
                         ?: return Resolution(
-                            ResolutionStatus.INVALID_DLL,
-                            chain.joinToString(" -> ")
+                            status = ResolutionStatus.INVALID_DLL,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
 
-                    if (table.architecture != "AMD64 / x86-64") {
+                    // --------------------------------------
+                    // Compatibilidade de arquitetura
+                    // --------------------------------------
+
+                    if (table.architecture != TARGET_ARCHITECTURE) {
+
                         return Resolution(
-                            ResolutionStatus.INCOMPATIBLE,
-                            chain.joinToString(" -> ")
+                            status = ResolutionStatus.INCOMPATIBLE,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
                     }
 
+                    // --------------------------------------
+                    // Busca do símbolo
+                    // --------------------------------------
+
                     val entry = if (ordinal != null) {
+
                         table.ordinals[ordinal]
+
                     } else {
-                        symbol?.let { table.names[it] }
+
+                        symbol?.let {
+                            table.names[it]
+                        }
                     }
 
                     if (entry == null) {
+
                         return Resolution(
-                            ResolutionStatus.MISSING_FUNCTION,
-                            chain.joinToString(" -> ")
+                            status = ResolutionStatus.MISSING_FUNCTION,
+                            path = chain.joinToString(" -> "),
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = depth > 0
                         )
                     }
+
+                    // --------------------------------------
+                    // Exportação direta
+                    // --------------------------------------
 
                     val forwarder = entry.forwarder
 
@@ -604,34 +899,58 @@ object GameLibraryInspector {
                         )
                     }
 
-                    val separator = forwarder.lastIndexOf('.')
+                    // --------------------------------------
+                    // Interpretação do encaminhamento
+                    // --------------------------------------
+
+                    val separator =
+                        forwarder.lastIndexOf('.')
 
                     if (
                         separator <= 0 ||
                         separator >= forwarder.lastIndex
                     ) {
+
                         return Resolution(
-                            ResolutionStatus.INVALID_FORWARDER,
-                            chain.joinToString(" -> ") +
-                                " -> $forwarder"
+                            status = ResolutionStatus.INVALID_FORWARDER,
+                            path = chain.joinToString(" -> ") +
+                                " -> $forwarder",
+                            targetDll = dll,
+                            targetName = symbol,
+                            targetOrdinal = ordinal,
+                            forwarded = true
                         )
                     }
 
                     dll = libraryName(
-                        forwarder.substring(0, separator)
+                        forwarder.substring(
+                            0,
+                            separator
+                        )
                     )
 
-                    val target = forwarder.substring(separator + 1)
+                    val target =
+                        forwarder.substring(separator + 1)
 
                     if (target.startsWith("#")) {
 
-                        ordinal = target.substring(1).toLongOrNull()
+                        ordinal = target
+                            .substring(1)
+                            .toLongOrNull()
+
                         symbol = null
 
-                        if (ordinal == null || ordinal < 0) {
+                        if (
+                            ordinal == null ||
+                            ordinal < 0
+                        ) {
+
                             return Resolution(
-                                ResolutionStatus.INVALID_FORWARDER,
-                                chain.joinToString(" -> ")
+                                status = ResolutionStatus.INVALID_FORWARDER,
+                                path = chain.joinToString(" -> "),
+                                targetDll = dll,
+                                targetOrdinal = ordinal,
+                                forwarded = true
                             )
                         }
 
@@ -643,24 +962,32 @@ object GameLibraryInspector {
                 }
 
                 return Resolution(
-                    ResolutionStatus.DEPTH_LIMIT,
-                    chain.joinToString(" -> ")
+                    status = ResolutionStatus.DEPTH_LIMIT,
+                    path = chain.joinToString(" -> "),
+                    targetDll = dll,
+                    targetName = symbol,
+                    targetOrdinal = ordinal,
+                    forwarded = true
                 )
             }
 
-            val names = importedNames.distinctBy {
-                normalize(it)
-            }
+            // ----------------------------------------------
+            // 5. Registro UCRTBASE
+            // ----------------------------------------------
 
-            // Registro dos destinos UCRTBASE encontrados.
-            // Símbolos PE diferenciam maiúsculas e minúsculas.
             val ucrtImports =
                 linkedMapOf<String, UcrtImportInfo>()
 
-            // NOVO: cadastro automático no registro UCRTBASE.
             fun recordUcrt(result: Resolution) {
 
-                if (result.targetDll != "ucrtbase.dll") return
+                if (
+                    !result.targetDll.equals(
+                        "ucrtbase.dll",
+                        ignoreCase = true
+                    )
+                ) {
+                    return
+                }
 
                 val symbol = result.targetName
                 val ordinal = result.targetOrdinal
@@ -671,8 +998,6 @@ object GameLibraryInspector {
 
                 val previous = ucrtImports[key]
 
-                // Ordinais não identificam o nome da função.
-                // identify() preserva registros existentes.
                 val registered = symbol?.let {
                     UcrtBaseRegistry.identify(it)
                 }
@@ -687,6 +1012,10 @@ object GameLibraryInspector {
                 )
             }
 
+            // ----------------------------------------------
+            // 6. Contadores
+            // ----------------------------------------------
+
             var present = 0
             var system = 0
             var missing = 0
@@ -696,24 +1025,34 @@ object GameLibraryInspector {
             val totals =
                 mutableMapOf<ResolutionStatus, Int>()
 
-            fun count(status: ResolutionStatus): Int =
+            fun count(
+                status: ResolutionStatus
+            ): Int =
                 totals[status] ?: 0
+
+            // ----------------------------------------------
+            // 7. Detalhamento por DLL
+            // ----------------------------------------------
 
             val details = buildString {
 
                 for (name in names) {
 
-                    val key = normalize(name)
-                    val lib = libraries[key]
+                    val key = libraryName(name)
 
-                    val functions = imports.firstOrNull {
-                        normalize(it.name) == key
-                    }?.functions
+                    val library = libraries[key]
+
+                    val functions =
+                        functionsByDll[key]
 
                     appendLine()
                     appendLine(name)
 
-                    if (lib == null) {
+                    // --------------------------------------
+                    // Inventário da DLL
+                    // --------------------------------------
+
+                    if (library == null) {
 
                         if (isSystem(name)) {
 
@@ -726,7 +1065,10 @@ object GameLibraryInspector {
                         } else {
 
                             missing++
-                            appendLine("  DLL ausente")
+
+                            appendLine(
+                                "  DLL ausente"
+                            )
                         }
 
                     } else {
@@ -738,7 +1080,10 @@ object GameLibraryInspector {
                         if (table == null) {
 
                             unreadable++
-                            appendLine("  Erro: ${errors[key]}")
+
+                            appendLine(
+                                "  Erro: ${errors[key]}"
+                            )
 
                         } else {
 
@@ -746,8 +1091,16 @@ object GameLibraryInspector {
                                 "  Arquitetura: ${table.architecture}"
                             )
 
+                            appendLine(
+                                "  Exportações por nome: ${table.names.size}"
+                            )
+
+                            appendLine(
+                                "  Exportações por ordinal: ${table.ordinals.size}"
+                            )
+
                             if (
-                                table.architecture != "AMD64 / x86-64"
+                                table.architecture != TARGET_ARCHITECTURE
                             ) {
 
                                 incompatible++
@@ -759,10 +1112,23 @@ object GameLibraryInspector {
                         }
                     }
 
+                    // --------------------------------------
+                    // Verificação da origem das funções
+                    // --------------------------------------
+
                     if (functions == null) {
 
                         appendLine(
-                            "  Funções não fornecidas para validação"
+                            "  ERRO: funções não fornecidas pelo PeAnalyzer."
+                        )
+
+                        continue
+                    }
+
+                    if (functions.isEmpty()) {
+
+                        appendLine(
+                            "  Nenhuma função importada registrada."
                         )
 
                         continue
@@ -770,6 +1136,10 @@ object GameLibraryInspector {
 
                     val local =
                         mutableMapOf<ResolutionStatus, Int>()
+
+                    // --------------------------------------
+                    // Resolução de cada função
+                    // --------------------------------------
 
                     for (function in functions) {
 
@@ -782,7 +1152,6 @@ object GameLibraryInspector {
                             function.ordinal
                         )
 
-                        // Identifica e cadastra o destino UCRTBASE.
                         recordUcrt(result)
 
                         totals[result.status] =
@@ -795,21 +1164,27 @@ object GameLibraryInspector {
 
                             ResolutionStatus.DIRECT -> Unit
 
-                            ResolutionStatus.FORWARDED ->
+                            ResolutionStatus.FORWARDED -> {
+
                                 appendLine(
                                     "  ENCAMINHADA OK: ${result.path}"
                                 )
+                            }
 
-                            ResolutionStatus.SYSTEM ->
+                            ResolutionStatus.SYSTEM -> {
+
                                 appendLine(
                                     "  DEPENDE DO WINDOWS: ${result.path}"
                                 )
+                            }
 
-                            else ->
+                            else -> {
+
                                 appendLine(
                                     "  ${result.status}: " +
                                         "$label | ${result.path}"
                                 )
+                            }
                         }
                     }
 
@@ -822,68 +1197,182 @@ object GameLibraryInspector {
                     val windows =
                         local[ResolutionStatus.SYSTEM] ?: 0
 
-                    appendLine("  Diretas: $direct")
-                    appendLine("  Encaminhadas resolvidas: $forwarded")
-                    appendLine("  Dependentes do Windows: $windows")
+                    val pending =
+                        functions.size - direct - forwarded - windows
 
                     appendLine(
-                        "  Outras pendências: " +
-                            (functions.size - direct - forwarded - windows)
+                        "  Funções importadas: ${functions.size}"
+                    )
+
+                    appendLine(
+                        "  Diretas: $direct"
+                    )
+
+                    appendLine(
+                        "  Encaminhadas resolvidas: $forwarded"
+                    )
+
+                    appendLine(
+                        "  Dependentes do Windows: $windows"
+                    )
+
+                    appendLine(
+                        "  Outras pendências: $pending"
                     )
                 }
             }
 
-            val resolved = count(ResolutionStatus.DIRECT) +
-                count(ResolutionStatus.FORWARDED)
+            // ----------------------------------------------
+            // 8. Estatísticas gerais
+            // ----------------------------------------------
+
+            val resolved =
+                count(ResolutionStatus.DIRECT) +
+                    count(ResolutionStatus.FORWARDED)
 
             val totalFunctions = totals.values.sum()
-            val pending = totalFunctions - resolved
 
-            // Estatísticas dos símbolos UCRTBASE desta análise.
-            val ucrtFunctions = ucrtImports.values.toList()
+            val pending =
+                totalFunctions - resolved
 
-            val ucrtRegistered = ucrtFunctions.count {
-                it.registered != null
-            }
+            // ----------------------------------------------
+            // 9. Estatísticas UCRTBASE
+            // ----------------------------------------------
 
-            val ucrtUnregistered = ucrtFunctions.count {
-                it.registered == null
-            }
+            val ucrtFunctions =
+                ucrtImports.values.toList()
 
-            val ucrtIdentified = ucrtFunctions.count {
-                it.registered?.status == UcrtFunctionStatus.IDENTIFIED
-            }
+            val ucrtRegistered =
+                ucrtFunctions.count {
+                    it.registered != null
+                }
 
-            val ucrtPlanned = ucrtFunctions.count {
-                it.registered?.status == UcrtFunctionStatus.PLANNED
-            }
+            val ucrtUnregistered =
+                ucrtFunctions.count {
+                    it.registered == null
+                }
 
-            val ucrtImplemented = ucrtFunctions.count {
-                it.registered?.status == UcrtFunctionStatus.IMPLEMENTED
-            }
+            val ucrtIdentified =
+                ucrtFunctions.count {
+                    it.registered?.status ==
+                        UcrtFunctionStatus.IDENTIFIED
+                }
 
-            val ucrtUnsupported = ucrtFunctions.count {
-                it.registered?.status == UcrtFunctionStatus.UNSUPPORTED
-            }
+            val ucrtPlanned =
+                ucrtFunctions.count {
+                    it.registered?.status ==
+                        UcrtFunctionStatus.PLANNED
+                }
 
-            val ucrtDirect = ucrtFunctions.count { it.direct }
-            val ucrtForwarded = ucrtFunctions.count { it.forwarded }
+            val ucrtImplemented =
+                ucrtFunctions.count {
+                    it.registered?.status ==
+                        UcrtFunctionStatus.IMPLEMENTED
+                }
+
+            val ucrtUnsupported =
+                ucrtFunctions.count {
+                    it.registered?.status ==
+                        UcrtFunctionStatus.UNSUPPORTED
+                }
+
+            val ucrtDirect =
+                ucrtFunctions.count {
+                    it.direct
+                }
+
+            val ucrtForwarded =
+                ucrtFunctions.count {
+                    it.forwarded
+                }
+
+            // ----------------------------------------------
+            // 10. Relatório final
+            // ----------------------------------------------
 
             val report = buildString {
 
                 appendLine("PES 2019 NATIVE")
                 appendLine("VALIDAÇÃO DE FUNÇÕES DAS DLLs")
                 appendLine("========================================")
-                appendLine("Executável: $fileName")
-                appendLine("DLLs na pasta: ${libraries.size}")
-                appendLine("Importações diretas: ${names.size}")
-                appendLine("DLLs presentes: $present")
-                appendLine("Sistema Windows ausente: $system")
-                appendLine("Outras DLLs ausentes: $missing")
+
+                appendLine(
+                    "Executável: $fileName"
+                )
+
+                appendLine(
+                    "DLLs na pasta: ${libraries.size}"
+                )
+
+                appendLine(
+                    "DLLs importadas: ${names.size}"
+                )
+
+                appendLine(
+                    "DLLs presentes: $present"
+                )
+
+                appendLine(
+                    "Sistema Windows ausente: $system"
+                )
+
+                appendLine(
+                    "Outras DLLs ausentes: $missing"
+                )
+
+                appendLine()
+                appendLine("INTEGRIDADE DAS IMPORTAÇÕES")
+                appendLine("----------------------------------------")
+
+                appendLine(
+                    "DLLs informadas em importedNames: " +
+                        importedNameKeys.size
+                )
+
+                appendLine(
+                    "DLLs informadas em imports: " +
+                        importKeys.size
+                )
+
+                appendLine(
+                    "DLLs sem funções associadas: " +
+                        missingFromImports.size
+                )
+
+                appendLine(
+                    "DLLs presentes somente em imports: " +
+                        missingFromNames.size
+                )
+
+                if (missingFromImports.isNotEmpty()) {
+
+                    appendLine(
+                        "Sem dados de funções:"
+                    )
+
+                    for (item in missingFromImports.sorted()) {
+                        appendLine("  $item")
+                    }
+                }
+
+                if (missingFromNames.isNotEmpty()) {
+
+                    appendLine(
+                        "Encontradas somente na lista de imports:"
+                    )
+
+                    for (item in missingFromNames.sorted()) {
+                        appendLine("  $item")
+                    }
+                }
 
                 appendLine()
                 appendLine("FUNÇÕES")
-                appendLine("Total analisado: $totalFunctions")
+                appendLine("----------------------------------------")
+
+                appendLine(
+                    "Total analisado: $totalFunctions"
+                )
 
                 appendLine(
                     "Encontradas diretamente: " +
@@ -937,42 +1426,91 @@ object GameLibraryInspector {
 
                 appendLine()
                 appendLine("RESUMO")
-                appendLine("Funções resolvidas localmente: $resolved")
-                appendLine("Funções pendentes: $pending")
-                appendLine("DLLs ilegíveis: $unreadable")
-                appendLine("DLLs incompatíveis: $incompatible")
+                appendLine("----------------------------------------")
+
+                appendLine(
+                    "Funções resolvidas localmente: $resolved"
+                )
+
+                appendLine(
+                    "Funções pendentes: $pending"
+                )
+
+                appendLine(
+                    "DLLs ilegíveis: $unreadable"
+                )
+
+                appendLine(
+                    "DLLs incompatíveis: $incompatible"
+                )
 
                 appendLine()
                 appendLine("REGISTRO UCRTBASE")
                 appendLine("----------------------------------------")
-                appendLine("Funções distintas: ${ucrtFunctions.size}")
-                appendLine("Importadas diretamente: $ucrtDirect")
-                appendLine("Encontradas por encaminhamento: $ucrtForwarded")
-                appendLine("Cadastradas: $ucrtRegistered")
-                appendLine("Não cadastradas: $ucrtUnregistered")
-                appendLine("Identificadas: $ucrtIdentified")
-                appendLine("Planejadas: $ucrtPlanned")
-                appendLine("Implementadas: $ucrtImplemented")
-                appendLine("Não suportadas: $ucrtUnsupported")
+
+                appendLine(
+                    "Funções distintas: ${ucrtFunctions.size}"
+                )
+
+                appendLine(
+                    "Importadas diretamente: $ucrtDirect"
+                )
+
+                appendLine(
+                    "Encontradas por encaminhamento: $ucrtForwarded"
+                )
+
+                appendLine(
+                    "Cadastradas: $ucrtRegistered"
+                )
+
+                appendLine(
+                    "Não cadastradas: $ucrtUnregistered"
+                )
+
+                appendLine(
+                    "Identificadas: $ucrtIdentified"
+                )
+
+                appendLine(
+                    "Planejadas: $ucrtPlanned"
+                )
+
+                appendLine(
+                    "Implementadas: $ucrtImplemented"
+                )
+
+                appendLine(
+                    "Não suportadas: $ucrtUnsupported"
+                )
 
                 appendLine()
                 appendLine("FUNÇÕES UCRTBASE")
+                appendLine("----------------------------------------")
 
                 if (ucrtFunctions.isEmpty()) {
+
                     appendLine(
                         "  Nenhum destino UCRTBASE identificado."
                     )
                 }
 
-                for (item in ucrtFunctions.sortedBy { it.name }) {
+                for (
+                    item in ucrtFunctions.sortedBy {
+                        it.name
+                    }
+                ) {
 
                     val origin = when {
+
                         item.direct && item.forwarded ->
                             "DIRETA E ENCAMINHADA"
 
-                        item.forwarded -> "ENCAMINHADA"
+                        item.forwarded ->
+                            "ENCAMINHADA"
 
-                        else -> "DIRETA"
+                        else ->
+                            "DIRETA"
                     }
 
                     val registered = item.registered
@@ -995,58 +1533,103 @@ object GameLibraryInspector {
                 }
 
                 appendLine()
+                appendLine("OBSERVAÇÕES")
+                appendLine("----------------------------------------")
+
                 appendLine(
-                    "Observação: destinos encaminhados são identificados " +
-                        "estaticamente. Cadastro não comprova execução."
+                    "Os destinos encaminhados são identificados " +
+                        "estaticamente."
+                )
+
+                appendLine(
+                    "A presença de uma exportação não comprova " +
+                        "compatibilidade de execução."
+                )
+
+                appendLine(
+                    "O cadastro UCRTBASE não comprova que a função " +
+                        "foi executada."
                 )
 
                 appendLine()
                 appendLine("DETALHES")
                 appendLine("----------------------------------------")
+
                 append(details)
+
                 appendLine()
                 appendLine("RESULTADO")
+                appendLine("----------------------------------------")
 
                 when {
 
-                    imports.isEmpty() || totalFunctions == 0 ->
+                    imports.isEmpty() -> {
+
                         appendLine(
-                            "Somente inventário; funções não fornecidas."
+                            "ERRO: nenhuma lista de importações foi fornecida."
                         )
+                    }
+
+                    totalFunctions == 0 -> {
+
+                        appendLine(
+                            "IMPORTAÇÕES RECEBIDAS, MAS NENHUMA FUNÇÃO " +
+                                "FOI ANALISADA."
+                        )
+                    }
+
+                    missingFromImports.isNotEmpty() -> {
+
+                        appendLine(
+                            "ATENÇÃO: existem DLLs sem funções associadas."
+                        )
+                    }
 
                     missing > 0 ||
                         unreadable > 0 ||
                         incompatible > 0 ||
-                        pending > count(ResolutionStatus.SYSTEM) ->
+                        pending > count(ResolutionStatus.SYSTEM) -> {
+
                         appendLine(
                             "ATENÇÃO: existem pendências ou incompatibilidades."
                         )
+                    }
 
-                    count(ResolutionStatus.SYSTEM) > 0 ->
+                    count(ResolutionStatus.SYSTEM) > 0 -> {
+
                         appendLine(
                             "Validação local concluída; " +
                                 "há dependências do Windows."
                         )
+                    }
 
-                    else ->
+                    else -> {
+
                         appendLine(
                             "Todas as funções fornecidas foram " +
                                 "localizadas nas DLLs locais."
                         )
+                    }
                 }
 
+                appendLine()
                 appendLine("Execução de código: NÃO")
+                appendLine("IAT do executável modificada: NÃO")
                 appendLine("Nenhum arquivo do jogo foi modificado.")
             }
 
-            InspectionResult(true, report)
+            InspectionResult(
+                success = true,
+                report = report
+            )
 
         } catch (e: Exception) {
 
             InspectionResult(
-                false,
-                "ERRO NA INSPEÇÃO DE DLLs\n" +
-                    (e.message ?: "Erro desconhecido.")
+                success = false,
+                report =
+                    "ERRO NA INSPEÇÃO DE DLLs\n" +
+                        (e.message ?: "Erro desconhecido.")
             )
         }
     }
