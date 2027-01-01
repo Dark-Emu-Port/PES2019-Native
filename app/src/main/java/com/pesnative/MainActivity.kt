@@ -7503,7 +7503,9 @@ class MainActivity : Activity() {
                                     importedNames =
                                         analysis.imports.map {
                                             it.name
-                                        }
+                                        },
+                                    fileName = "PES2019.exe",
+                                    imports = analysis.imports
                                 )
 
                             inspection.report
@@ -7729,7 +7731,9 @@ class MainActivity : Activity() {
                     GameLibraryInspector.inspect(
                         context = appContext,
                         treeUri = uri,
-                        importedNames = importedNames
+                        importedNames = importedNames,
+                        fileName = "PES2019.exe",
+                        imports = analysis.imports
                     )
                 }
 
