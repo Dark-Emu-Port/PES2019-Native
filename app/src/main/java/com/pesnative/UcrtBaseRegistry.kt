@@ -456,6 +456,49 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
+    // SEARCH / SORT
+    // ==================================================
+
+    /*
+     * APIs de pesquisa e ordenação da biblioteca C.
+     *
+     * qsort() realiza ordenação de elementos.
+     * bsearch() realiza pesquisa binária em arrays ordenados.
+     *
+     * No Android, os testes exercitam a implementação
+     * disponibilizada pela biblioteca Bionic.
+     *
+     * A aprovação desses testes não comprova que a
+     * implementação Microsoft UCRT real foi executada.
+     */
+
+    private val testedSearchSortFunctions = listOf(
+        "qsort",
+        "bsearch"
+    )
+
+    /*
+     * APIs correspondentes existentes na família
+     * de funções padrão da Microsoft CRT/UCRT.
+     *
+     * São mantidas separadas do resultado dos testes
+     * realizados no Android/Bionic.
+     */
+
+    private val microsoftSearchSortFunctions = setOf(
+        "qsort",
+        "bsearch"
+    )
+
+    private val searchSortPrefixes = listOf(
+        "qsort",
+        "bsearch",
+        "_lfind",
+        "_lsearch",
+        "_qsort"
+    )
+
+    // ==================================================
     // RUNTIME
     // ==================================================
 
@@ -497,6 +540,12 @@ object UcrtBaseRegistry {
                 n in microsoftErrorFunctions ||
                 errorPrefixes.any { n.startsWith(it) } ->
                 "Error e tratamento de erros"
+
+            // SEARCH / SORT antes de outras classificações.
+            n in testedSearchSortFunctions ||
+                n in microsoftSearchSortFunctions ||
+                searchSortPrefixes.any { n.startsWith(it) } ->
+                "Pesquisa e ordenação"
 
             n in memoryFunctions ->
                 "Memória"
@@ -595,7 +644,8 @@ object UcrtBaseRegistry {
                 category == "Processo" ||
                 category == "Strings e caracteres" ||
                 category == "Tempo" ||
-                category == "Entrada e saída formatada" ->
+                category == "Entrada e saída formatada" ||
+                category == "Pesquisa e ordenação" ->
                 UcrtFunctionPriority.NORMAL
 
             else ->
@@ -1032,6 +1082,7 @@ object UcrtBaseRegistry {
      *
      * Essas funções não são contabilizadas como Microsoft UCRT.
      */
+
     @Synchronized
     fun markPosixSignalFunctionsImplemented(): Int =
         markFunctionsImplemented(testedPosixSignalFunctions)
@@ -1041,6 +1092,30 @@ object UcrtBaseRegistry {
 
     fun testedPosixSignalFunctions(): List<String> =
         testedPosixSignalFunctions.toList()
+
+    // ==================================================
+    // SEARCH / SORT
+    // ==================================================
+
+    /*
+     * APIs C de pesquisa e ordenação.
+     *
+     * Os testes realizados no Android exercitam Bionic.
+     * A aprovação não comprova execução da Microsoft UCRT.
+     */
+
+    @Synchronized
+    fun markSearchSortFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedSearchSortFunctions)
+
+    fun testedSearchSortFunctionsCount(): Int =
+        testedSearchSortFunctions.size
+
+    fun testedSearchSortFunctions(): List<String> =
+        testedSearchSortFunctions.toList()
+
+    fun microsoftSearchSortFunctions(): List<String> =
+        microsoftSearchSortFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
@@ -1094,6 +1169,9 @@ object UcrtBaseRegistry {
 
         val posixSignalImplemented =
             implementedCount(testedPosixSignalFunctions)
+
+        val searchSortImplemented =
+            implementedCount(testedSearchSortFunctions)
 
         return mapOf(
 
@@ -1209,7 +1287,29 @@ object UcrtBaseRegistry {
                 (testedPosixSignalFunctions.size -
                     posixSignalImplemented),
 
-            "signal_posix_microsoft_ucrt_verified" to 0
+            "signal_posix_microsoft_ucrt_verified" to 0,
+
+            // SEARCH / SORT - APIs C
+
+            "search_sort_total" to
+                testedSearchSortFunctions.size,
+
+            "search_sort_tested" to
+                searchSortImplemented,
+
+            "search_sort_implemented" to
+                searchSortImplemented,
+
+            "search_sort_not_tested" to
+                (testedSearchSortFunctions.size -
+                    searchSortImplemented),
+
+            // Microsoft UCRT: não comprovada pelo teste Bionic.
+
+            "search_sort_microsoft_ucrt_total" to
+                microsoftSearchSortFunctions.size,
+
+            "search_sort_microsoft_ucrt_verified" to 0
         )
     }
 }
