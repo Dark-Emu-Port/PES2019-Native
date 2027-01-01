@@ -1037,11 +1037,13 @@ object NativeRuntime {
              *
              * 1. O relatório indicar APROVADO.
              * 2. O relatório não indicar REPROVADO.
-             * 3. Os microtestes estiverem aprovados.
-             * 4. O relatório indicar zero falhas.
+             * 3. Os 29 microtestes estiverem executados.
+             * 4. Os 29 microtestes estiverem aprovados.
+             * 5. O relatório indicar zero falhas.
              *
              * qsort() e bsearch() são exercitados
              * pela biblioteca C do Android (Bionic).
+             *
              * Isso não comprova a Microsoft UCRT real.
              */
 
@@ -1052,6 +1054,14 @@ object NativeRuntime {
                 ) &&
                 !report.contains(
                     "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes executados: 29/29",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes aprovados: 29/29",
                     ignoreCase = true
                 ) &&
                 report.contains(
