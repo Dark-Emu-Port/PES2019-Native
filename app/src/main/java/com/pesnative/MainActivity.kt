@@ -353,7 +353,11 @@ class MainActivity : Activity() {
             testUcrtSearchSortFunctions()
         }
 
-        button("Estatísticas do Registro UCRT") {
+        button("Testar funções CONIO UCRT") {
+            testUcrtConioFunctions()
+        }
+
+        button("Estatísticas do Registro UCRT")
             showUcrtRegistryStatistics()
         }
 
@@ -6809,6 +6813,63 @@ class MainActivity : Activity() {
                         "Funções SEARCH / SORT aprovadas"
                     } else {
                         "Resultado do teste SEARCH / SORT UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES CONIO UCRT
+    // ==========================================
+
+    private fun testUcrtConioFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções CONIO UCRT",
+            "Testando o console virtual do PES Native: entrada e saída, " +
+                "eco, fila de caracteres, funções wide e limites de buffer. " +
+                "O teste não utiliza console físico nem entrada bloqueante. " +
+                "Ele não comprova a Microsoft UCRT real."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtConioFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNCOES CONIO UCRT\\n" +
+                    "ERRO: ${e.message ?: "Erro desconhecido."}\\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNCOES CONIO UCRT\\n" +
+                    "ERRO JNI: ${e.message ?: "Método nativo indisponível."}\\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true) &&
+                    report.contains("Microtestes executados: 30/30", ignoreCase = true) &&
+                    report.contains("Microtestes aprovados: 30/30", ignoreCase = true) &&
+                    report.contains("Falhas: 0", ignoreCase = true) &&
+                    report.contains(
+                        "Microsoft UCRT real: NAO VERIFICADA",
+                        ignoreCase = true
+                    )
+
+                showReport(
+                    if (approved) {
+                        "Console virtual CONIO aprovado"
+                    } else {
+                        "Resultado do teste CONIO UCRT"
                     },
                     report,
                     false
