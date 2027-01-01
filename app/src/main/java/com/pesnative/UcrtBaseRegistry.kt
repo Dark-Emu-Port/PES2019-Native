@@ -411,17 +411,6 @@ object UcrtBaseRegistry {
     // SIGNAL
     // ==================================================
 
-    /*
-     * APIs C exercitadas pelo módulo SIGNAL.
-     *
-     * signal() e raise() são APIs da biblioteca C.
-     * O teste Android utiliza a implementação disponível
-     * no ambiente Bionic.
-     *
-     * Não declarar que a implementação Microsoft UCRT
-     * foi verificada apenas por esses testes.
-     */
-
     private val testedSignalFunctions = listOf(
         "signal",
         "raise"
@@ -431,11 +420,6 @@ object UcrtBaseRegistry {
         "signal",
         "raise"
     )
-
-    /*
-     * APIs POSIX/Bionic auxiliares.
-     * São contabilizadas separadamente das APIs C.
-     */
 
     private val testedPosixSignalFunctions = listOf(
         "sigaction",
@@ -459,31 +443,10 @@ object UcrtBaseRegistry {
     // SEARCH / SORT
     // ==================================================
 
-    /*
-     * APIs de pesquisa e ordenação da biblioteca C.
-     *
-     * qsort() realiza ordenação de elementos.
-     * bsearch() realiza pesquisa binária em arrays ordenados.
-     *
-     * No Android, os testes exercitam a implementação
-     * disponibilizada pela biblioteca Bionic.
-     *
-     * A aprovação desses testes não comprova que a
-     * implementação Microsoft UCRT real foi executada.
-     */
-
     private val testedSearchSortFunctions = listOf(
         "qsort",
         "bsearch"
     )
-
-    /*
-     * APIs correspondentes existentes na família
-     * de funções padrão da Microsoft CRT/UCRT.
-     *
-     * São mantidas separadas do resultado dos testes
-     * realizados no Android/Bionic.
-     */
 
     private val microsoftSearchSortFunctions = setOf(
         "qsort",
@@ -502,18 +465,98 @@ object UcrtBaseRegistry {
     // RUNTIME
     // ==================================================
 
+    /*
+     * Testes seguros do runtime C++ disponíveis no Android.
+     *
+     * Estes símbolos não representam a implementação
+     * Microsoft UCRT. São equivalentes/recursos do runtime
+     * C++ utilizado pelo aplicativo Android.
+     *
+     * Nenhuma função de encerramento do processo,
+     * inicialização interna do CRT ou manipulador fatal
+     * deve ser executada pelos testes deste grupo.
+     */
+
+    private val testedRuntimeFunctions = listOf(
+        "std::uncaught_exceptions",
+        "std::current_exception",
+        "std::get_terminate",
+        "std::set_terminate",
+        "std::get_new_handler",
+        "std::set_new_handler"
+    )
+
+    /*
+     * Funções Microsoft CRT/UCRT relacionadas à inicialização,
+     * configuração e gerenciamento interno do runtime.
+     *
+     * A presença nesta lista significa que o símbolo foi
+     * catalogado, não que esteja implementado ou testado.
+     */
+
+    private val microsoftRuntimeFunctions = setOf(
+        "_initterm",
+        "_initterm_e",
+        "_initialize_onexit_table",
+        "_register_onexit_function",
+        "_execute_onexit_table",
+        "_crt_atexit",
+        "_crt_at_quick_exit",
+        "_cexit",
+        "_c_exit",
+        "_set_app_type",
+        "_configure_narrow_argv",
+        "_configure_wide_argv",
+        "_initialize_narrow_environment",
+        "_initialize_wide_environment",
+        "_get_initial_narrow_environment",
+        "_get_initial_wide_environment",
+        "_get_narrow_winmain_command_line",
+        "_get_wide_winmain_command_line",
+        "_set_invalid_parameter_handler",
+        "_get_invalid_parameter_handler",
+        "_invalid_parameter",
+        "_invalid_parameter_noinfo",
+        "_invalid_parameter_noinfo_noreturn",
+        "_invoke_watson",
+        "_purecall",
+        "_amsg_exit"
+    )
+
     private val runtimePrefixes = listOf(
-        "_initterm", "_initialize", "_configure",
-        "_seh", "__seh", "__security",
-        "__report", "_invalid_parameter",
-        "_invoke_watson", "_errno", "__errno",
-        "_get_errno", "_set_errno",
+        "_initterm",
+        "_initialize",
+        "_configure",
+        "_seh",
+        "__seh",
+        "__security",
+        "__report",
+        "_invalid_parameter",
+        "_invoke_watson",
         "_set_invalid_parameter",
-        "_crt", "__crt", "_purecall",
-        "_set_app_type", "_register",
-        "_execute_onexit", "_initialize_onexit",
-        "_cexit", "_c_exit", "atexit",
-        "abort", "exit", "_exit"
+        "_crt",
+        "__crt",
+        "_purecall",
+        "_set_app_type",
+        "_register",
+        "_execute_onexit",
+        "_initialize_onexit",
+        "_cexit",
+        "_c_exit",
+        "_crt_atexit",
+        "_crt_at_quick_exit",
+        "_amsg_exit",
+        "atexit",
+        "at_quick_exit",
+        "std::uncaught_exceptions",
+        "std::current_exception",
+        "std::get_terminate",
+        "std::set_terminate",
+        "std::get_new_handler",
+        "std::set_new_handler",
+        "abort",
+        "exit",
+        "_exit"
     )
 
     // ==================================================
@@ -526,7 +569,6 @@ object UcrtBaseRegistry {
 
         return when {
 
-            // SIGNAL antes das classificações genéricas.
             n in testedSignalFunctions ||
                 n in microsoftSignalFunctions ||
                 signalPrefixes.any { n.startsWith(it) } ->
@@ -535,13 +577,12 @@ object UcrtBaseRegistry {
             n in testedPosixSignalFunctions ->
                 "Sinais POSIX/Bionic"
 
-            // ERROR antes de runtimePrefixes.
+            // ERROR deve ser verificado antes de RUNTIME.
             n in testedErrorFunctions ||
                 n in microsoftErrorFunctions ||
                 errorPrefixes.any { n.startsWith(it) } ->
                 "Error e tratamento de erros"
 
-            // SEARCH / SORT antes de outras classificações.
             n in testedSearchSortFunctions ||
                 n in microsoftSearchSortFunctions ||
                 searchSortPrefixes.any { n.startsWith(it) } ->
@@ -593,7 +634,10 @@ object UcrtBaseRegistry {
             filePrefixes.any { n.startsWith(it) } ->
                 "Arquivos"
 
-            runtimePrefixes.any { n.startsWith(it) } ->
+            // RUNTIME antes de THREADS e STRINGS.
+            n in testedRuntimeFunctions ||
+                n in microsoftRuntimeFunctions ||
+                runtimePrefixes.any { n.startsWith(it) } ->
                 "Inicialização e runtime"
 
             threadsPrefixes.any { n.startsWith(it) } ->
@@ -1056,12 +1100,6 @@ object UcrtBaseRegistry {
     // SIGNAL
     // ==================================================
 
-    /*
-     * APIs C exercitadas no módulo SIGNAL.
-     * O teste exercita a implementação C disponível no
-     * Android/Bionic, não a Microsoft UCRT real.
-     */
-
     fun markSignalFunctionsImplemented(): Int =
         markFunctionsImplemented(testedSignalFunctions)
 
@@ -1073,15 +1111,6 @@ object UcrtBaseRegistry {
 
     fun microsoftSignalFunctions(): List<String> =
         microsoftSignalFunctions.toList()
-
-    /*
-     * Marca como exercitadas as APIs POSIX/Bionic auxiliares.
-     *
-     * Deve ser chamada somente depois de o relatório SIGNAL
-     * confirmar a aprovação de todos os microtestes.
-     *
-     * Essas funções não são contabilizadas como Microsoft UCRT.
-     */
 
     @Synchronized
     fun markPosixSignalFunctionsImplemented(): Int =
@@ -1097,13 +1126,6 @@ object UcrtBaseRegistry {
     // SEARCH / SORT
     // ==================================================
 
-    /*
-     * APIs C de pesquisa e ordenação.
-     *
-     * Os testes realizados no Android exercitam Bionic.
-     * A aprovação não comprova execução da Microsoft UCRT.
-     */
-
     @Synchronized
     fun markSearchSortFunctionsImplemented(): Int =
         markFunctionsImplemented(testedSearchSortFunctions)
@@ -1116,6 +1138,31 @@ object UcrtBaseRegistry {
 
     fun microsoftSearchSortFunctions(): List<String> =
         microsoftSearchSortFunctions.toList()
+
+    // ==================================================
+    // RUNTIME
+    // ==================================================
+
+    /*
+     * Marca somente os testes do runtime C++ Android.
+     *
+     * Não marca os símbolos Microsoft UCRT como verificados.
+     * A função só deve ser chamada após aprovação de todos
+     * os testes e microtestes do relatório RUNTIME.
+     */
+
+    @Synchronized
+    fun markRuntimeFunctionsImplemented(): Int =
+        markFunctionsImplemented(testedRuntimeFunctions)
+
+    fun testedRuntimeFunctionsCount(): Int =
+        testedRuntimeFunctions.size
+
+    fun testedRuntimeFunctions(): List<String> =
+        testedRuntimeFunctions.toList()
+
+    fun microsoftRuntimeFunctions(): List<String> =
+        microsoftRuntimeFunctions.toList()
 
     // ==================================================
     // REMOÇÃO
@@ -1143,11 +1190,16 @@ object UcrtBaseRegistry {
 
         val values = functions.values
 
-        fun implementedCount(names: List<String>): Int =
-            values.count {
-                normalize(it.name) in names &&
+        fun implementedCount(names: List<String>): Int {
+            val normalizedNames = names.mapTo(HashSet()) {
+                normalize(it)
+            }
+
+            return values.count {
+                normalize(it.name) in normalizedNames &&
                     it.status == UcrtFunctionStatus.IMPLEMENTED
             }
+        }
 
         val heapImplemented =
             implementedCount(testedHeapFunctions)
@@ -1172,6 +1224,9 @@ object UcrtBaseRegistry {
 
         val searchSortImplemented =
             implementedCount(testedSearchSortFunctions)
+
+        val runtimeImplemented =
+            implementedCount(testedRuntimeFunctions)
 
         return mapOf(
 
@@ -1304,12 +1359,34 @@ object UcrtBaseRegistry {
                 (testedSearchSortFunctions.size -
                     searchSortImplemented),
 
-            // Microsoft UCRT: não comprovada pelo teste Bionic.
-
             "search_sort_microsoft_ucrt_total" to
                 microsoftSearchSortFunctions.size,
 
-            "search_sort_microsoft_ucrt_verified" to 0
+            "search_sort_microsoft_ucrt_verified" to 0,
+
+            // RUNTIME - ANDROID C++ RUNTIME
+
+            "runtime_total" to testedRuntimeFunctions.size,
+
+            "runtime_tested" to runtimeImplemented,
+
+            "runtime_implemented" to runtimeImplemented,
+
+            "runtime_not_tested" to
+                (testedRuntimeFunctions.size - runtimeImplemented),
+
+            "runtime_equivalent_total" to
+                testedRuntimeFunctions.size,
+
+            // Microsoft UCRT permanece sem verificação real.
+
+            "runtime_microsoft_ucrt_total" to
+                microsoftRuntimeFunctions.size,
+
+            "runtime_microsoft_ucrt_verified" to 0,
+
+            "runtime_microsoft_ucrt_not_verified" to
+                microsoftRuntimeFunctions.size
         )
     }
 }
