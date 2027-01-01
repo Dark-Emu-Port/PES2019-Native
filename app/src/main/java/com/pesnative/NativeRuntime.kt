@@ -1191,8 +1191,7 @@ object NativeRuntime {
                 )
 
             if (approved) {
-                UcrtBaseRegistry
-                    .markRuntimeEquivalentFunctionsImplemented()
+                UcrtBaseRegistry.markRuntimeFunctionsImplemented()
             }
 
             report
