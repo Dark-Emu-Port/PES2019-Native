@@ -118,6 +118,12 @@ object NativeRuntime {
     private external fun nativeUcrtSearchSortFunctionsReport(): String
 
     // ==================================================
+    // JNI: CONIO UCRT
+    // ==================================================
+
+    private external fun nativeUcrtConioFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -1032,21 +1038,6 @@ object NativeRuntime {
             val report =
                 nativeUcrtSearchSortFunctionsReport()
 
-            /*
-             * O registro só será atualizado quando:
-             *
-             * 1. O relatório indicar APROVADO.
-             * 2. O relatório não indicar REPROVADO.
-             * 3. Os 29 microtestes estiverem executados.
-             * 4. Os 29 microtestes estiverem aprovados.
-             * 5. O relatório indicar zero falhas.
-             *
-             * qsort() e bsearch() são exercitados
-             * pela biblioteca C do Android (Bionic).
-             *
-             * Isso não comprova a Microsoft UCRT real.
-             */
-
             val approved =
                 report.contains(
                     "RESULTADO: APROVADO",
@@ -1081,6 +1072,76 @@ object NativeRuntime {
             "Permissão negada durante o teste SEARCH / SORT UCRT: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções SEARCH / SORT UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES CONIO UCRT
+    // ==================================================
+
+    fun testUcrtConioFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtConioFunctionsReport()
+
+            /*
+             * Este teste exercita o shim de console
+             * virtual implementado pelo PES Native.
+             *
+             * Não utiliza console físico nem entrada
+             * bloqueante.
+             *
+             * Não comprova a Microsoft UCRT real.
+             */
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes executados: 30/30",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes aprovados: 30/30",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Falhas: 0",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microsoft UCRT real: NAO VERIFICADA",
+                    ignoreCase = true
+                )
+
+            /*
+             * Não marcar as funções Microsoft CONIO
+             * como implementadas: apenas o shim virtual
+             * do PES Native foi exercitado.
+             */
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste CONIO UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste CONIO UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções CONIO UCRT: ${e.message}"
         }
     }
 
