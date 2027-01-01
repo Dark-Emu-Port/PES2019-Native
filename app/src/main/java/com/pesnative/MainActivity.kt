@@ -349,6 +349,10 @@ class MainActivity : Activity() {
             testUcrtSignalFunctions()
         }
 
+        button("Testar funções SEARCH / SORT UCRT") {
+            testUcrtSearchSortFunctions()
+        }
+
         button("Estatísticas do Registro UCRT") {
             showUcrtRegistryStatistics()
         }
@@ -6753,6 +6757,58 @@ class MainActivity : Activity() {
                         "Funções SIGNAL UCRT aprovadas"
                     } else {
                         "Resultado do teste SIGNAL UCRT"
+                    },
+                    report,
+                    false
+                )
+            }
+        }.start()
+    }
+
+    // ==========================================
+    // TESTE DAS FUNÇÕES SEARCH / SORT UCRT
+    // ==========================================
+
+    private fun testUcrtSearchSortFunctions() {
+        if (analyzing) return
+
+        startLoading(
+            "Funções SEARCH / SORT UCRT",
+            "Validando qsort() e bsearch() com arrays numéricos, " +
+                "valores duplicados, estruturas, comparadores, limites, " +
+                "pesquisas existentes e inexistentes. O teste exercita " +
+                "a implementação da biblioteca C do Android (Bionic), " +
+                "não a Microsoft UCRT real."
+        )
+
+        Thread {
+            val report = try {
+                NativeRuntime.testUcrtSearchSortFunctions()
+            } catch (e: Exception) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNCOES SEARCH / SORT UCRT\\n" +
+                    "ERRO: ${e.message ?: "Erro desconhecido."}\\n" +
+                    "RESULTADO: REPROVADO"
+            } catch (e: LinkageError) {
+                "PES 2019 NATIVE\\n" +
+                    "TESTE DAS FUNCOES SEARCH / SORT UCRT\\n" +
+                    "ERRO JNI: ${e.message ?: "Método nativo indisponível."}\\n" +
+                    "RESULTADO: REPROVADO"
+            }
+
+            runOnUiThread {
+                if (!finishLoading()) return@runOnUiThread
+
+                val approved =
+                    report.contains("RESULTADO: APROVADO", ignoreCase = true) &&
+                    !report.contains("RESULTADO: REPROVADO", ignoreCase = true) &&
+                    report.contains("Falhas: 0", ignoreCase = true)
+
+                showReport(
+                    if (approved) {
+                        "Funções SEARCH / SORT aprovadas"
+                    } else {
+                        "Resultado do teste SEARCH / SORT UCRT"
                     },
                     report,
                     false
