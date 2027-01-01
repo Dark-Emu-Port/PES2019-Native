@@ -124,6 +124,12 @@ object NativeRuntime {
     private external fun nativeUcrtConioFunctionsReport(): String
 
     // ==================================================
+    // JNI: RUNTIME UCRT
+    // ==================================================
+
+    private external fun nativeUcrtRuntimeFunctionsReport(): String
+
+    // ==================================================
     // JNI: COMPATIBILIDADE WINDOWS E TRADUTOR
     // ==================================================
 
@@ -1092,16 +1098,6 @@ object NativeRuntime {
             val report =
                 nativeUcrtConioFunctionsReport()
 
-            /*
-             * Este teste exercita o shim de console
-             * virtual implementado pelo PES Native.
-             *
-             * Não utiliza console físico nem entrada
-             * bloqueante.
-             *
-             * Não comprova a Microsoft UCRT real.
-             */
-
             val approved =
                 report.contains(
                     "RESULTADO: APROVADO",
@@ -1128,11 +1124,9 @@ object NativeRuntime {
                     ignoreCase = true
                 )
 
-            /*
-             * Não marcar as funções Microsoft CONIO
-             * como implementadas: apenas o shim virtual
-             * do PES Native foi exercitado.
-             */
+            // O CONIO virtual não marca funções Microsoft UCRT.
+            @Suppress("UNUSED_VARIABLE")
+            val virtualShimApproved = approved
 
             report
 
@@ -1142,6 +1136,73 @@ object NativeRuntime {
             "Permissão negada durante o teste CONIO UCRT: ${e.message}"
         } catch (e: Exception) {
             "Falha no teste das funções CONIO UCRT: ${e.message}"
+        }
+    }
+
+    // ==================================================
+    // TESTE DAS FUNÇÕES RUNTIME UCRT
+    // ==================================================
+
+    fun testUcrtRuntimeFunctions(): String {
+
+        val runtime = initialize()
+
+        if (runtime.state != RuntimeState.LOADED) {
+            return runtime.message
+        }
+
+        return try {
+
+            val report =
+                nativeUcrtRuntimeFunctionsReport()
+
+            /*
+             * Os testes exercitam recursos do runtime C++
+             * disponível no Android.
+             *
+             * Não comprovam a implementação real da
+             * Microsoft UCRT.
+             */
+
+            val approved =
+                report.contains(
+                    "RESULTADO: APROVADO",
+                    ignoreCase = true
+                ) &&
+                !report.contains(
+                    "RESULTADO: REPROVADO",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes executados: 10/10",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microtestes aprovados: 10",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Falhas: 0",
+                    ignoreCase = true
+                ) &&
+                report.contains(
+                    "Microsoft UCRT real: NAO VERIFICADA",
+                    ignoreCase = true
+                )
+
+            if (approved) {
+                UcrtBaseRegistry
+                    .markRuntimeEquivalentFunctionsImplemented()
+            }
+
+            report
+
+        } catch (e: UnsatisfiedLinkError) {
+            "Função JNI do teste RUNTIME UCRT indisponível: ${e.message}"
+        } catch (e: SecurityException) {
+            "Permissão negada durante o teste RUNTIME UCRT: ${e.message}"
+        } catch (e: Exception) {
+            "Falha no teste das funções RUNTIME UCRT: ${e.message}"
         }
     }
 
