@@ -108,6 +108,7 @@ struct NativeWorker {
 
     std::atomic<bool> sumRequested{false};
     std::atomic<bool> sumStarted{false};
+    std::atomic<bool> sumBusy{false};
 
     std::atomic<int64_t> sumLimit{SUM_LIMIT};
     std::atomic<int64_t> sumResult{-1};
@@ -130,6 +131,30 @@ static int generateThreadId() {
         }
     }
     return -1;
+}
+
+// nativeWorkersMutex deve estar bloqueado antes de chamar esta função.
+static bool hasActiveNativeWorkerLocked() {
+    for (const auto& entry : nativeWorkers) {
+        const auto& worker = entry.second;
+        if (worker &&
+            worker->running.load() &&
+            !worker->stopRequested.load()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// taskMutex deve estar bloqueado.
+static void cancelPendingTasksLocked() {
+    for (auto& task : pendingTasks) {
+        if (task && task->state == TaskState::PENDING) {
+            task->result = -1;
+            task->state = TaskState::CANCELLED;
+        }
+    }
+    pendingTasks.clear();
 }
 
 // ==================================================
@@ -217,20 +242,32 @@ static void runNativeWorker(
         const std::shared_ptr<NativeWorker>& worker) {
 
     while (!worker->stopRequested.load()) {
+
         if (worker->sumRequested.load() &&
             !worker->sumStarted.exchange(true)) {
 
             const int64_t limit = worker->sumLimit.load();
             int64_t sum = 0;
+            bool cancelled = false;
 
             for (int64_t i = 1; i <= limit; ++i) {
-                if (worker->stopRequested.load()) break;
+                if (worker->stopRequested.load()) {
+                    cancelled = true;
+                    break;
+                }
                 sum += i;
             }
 
-            if (!worker->stopRequested.load()) {
-                worker->sumResult.store(sum);
-            }
+            worker->sumResult.store(cancelled ? -1 : sum);
+
+            // Libera a solicitação antes de aceitar a próxima.
+            worker->sumRequested.store(false);
+            worker->sumStarted.store(false);
+            worker->sumBusy.store(false);
+        }
+
+        if (worker->stopRequested.load()) {
+            break;
         }
 
         processNextTask(worker);
@@ -241,6 +278,10 @@ static void runNativeWorker(
         );
     }
 
+    worker->sumResult.store(-1);
+    worker->sumRequested.store(false);
+    worker->sumStarted.store(false);
+    worker->sumBusy.store(false);
     worker->running.store(false);
 }
 
@@ -614,7 +655,7 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
     std::thread threadToJoin;
 
     {
-        std::lock_guard<std::mutex> lock(nativeWorkersMutex);
+        std::lock_guard<std::mutex> workersLock(nativeWorkersMutex);
 
         auto it = nativeWorkers.find(id);
         if (it == nativeWorkers.end()) return JNI_FALSE;
@@ -624,6 +665,11 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
         {
             std::lock_guard<std::mutex> tasksLock(taskMutex);
             worker->stopRequested.store(true);
+
+            // Sem outro worker, a fila não pode continuar pendente.
+            if (nativeWorkers.size() == 1) {
+                cancelPendingTasksLocked();
+            }
         }
 
         taskCondition.notify_all();
@@ -635,7 +681,9 @@ Java_com_pesnative_NativeRuntime_nativeStopThread(
         nativeWorkers.erase(it);
     }
 
-    if (threadToJoin.joinable()) threadToJoin.join();
+    if (threadToJoin.joinable()) {
+        threadToJoin.join();
+    }
 
     worker->running.store(false);
     return JNI_TRUE;
@@ -665,12 +713,7 @@ Java_com_pesnative_NativeRuntime_nativeStopAllThreads(
                 entry.second->stopRequested.store(true);
             }
 
-            for (auto& task : pendingTasks) {
-                task->result = -1;
-                task->state = TaskState::CANCELLED;
-            }
-
-            pendingTasks.clear();
+            cancelPendingTasksLocked();
         }
 
         taskCondition.notify_all();
@@ -752,14 +795,17 @@ static jboolean requestSumTask(jint id, jlong limit) {
 
     std::lock_guard<std::mutex> lock(nativeWorkersMutex);
     auto it = nativeWorkers.find(id);
-
     if (it == nativeWorkers.end()) return JNI_FALSE;
 
     auto& worker = it->second;
+    if (!worker ||
+        !worker->running.load() ||
+        worker->stopRequested.load()) {
+        return JNI_FALSE;
+    }
 
-    if (!worker->running.load() ||
-        worker->stopRequested.load() ||
-        worker->sumRequested.load()) {
+    bool expected = false;
+    if (!worker->sumBusy.compare_exchange_strong(expected, true)) {
         return JNI_FALSE;
     }
 
@@ -809,8 +855,11 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
 
     if (limit <= 0 || limit > MAX_SUM_LIMIT) return -1;
 
-    std::lock_guard<std::mutex> lock(taskMutex);
+    // Ordem global dos locks: workers -> tasks.
+    std::lock_guard<std::mutex> workersLock(nativeWorkersMutex);
+    if (!hasActiveNativeWorkerLocked()) return -1;
 
+    std::lock_guard<std::mutex> tasksLock(taskMutex);
     if (nativeTasks.size() >= MAX_TASKS) return -1;
 
     const int id = generateTaskId();
@@ -830,7 +879,9 @@ Java_com_pesnative_NativeRuntime_nativeEnqueueSumTask(
             throw;
         }
 
+        taskCondition.notify_one();
         return id;
+
     } catch (...) {
         return -1;
     }
