@@ -8,7 +8,6 @@
 
 #include <fcntl.h>
 #include <unistd.h>
-
 #include <atomic>
 #include <mutex>
 #include <sstream>
@@ -28,7 +27,6 @@ constexpr unsigned long DOSERRNO_MAX_VALUE =
 // ============================================================
 // PRESERVAÇÃO DO ESTADO ORIGINAL
 // ============================================================
-
 struct ErrorStateGuard {
     int saved_errno;
     unsigned long saved_doserrno;
@@ -86,7 +84,6 @@ int compat_set_doserrno(unsigned long value) {
 
 // Adaptador local inspirado em strerror_s.
 // Não é a função Microsoft UCRT strerror_s.
-
 int compat_strerror_s(
     char* destination,
     size_t destination_size,
@@ -109,7 +106,6 @@ int compat_strerror_s(
     }
 
     const size_t message_size = std::strlen(message);
-
     if (message_size >= destination_size) {
         destination[0] = '\0';
         return ERANGE;
@@ -381,7 +377,7 @@ std::string runErrorTests() {
     );
 
     const size_t message_length =
-        std::strnlen(
+        ::strnlen(
             message_buffer,
             sizeof(message_buffer)
         );
@@ -622,7 +618,6 @@ std::string runErrorTests() {
     }
 
     // Sempre aguarda as threads que conseguiram ser criadas.
-
     for (std::thread& worker : workers) {
         if (worker.joinable()) {
             try {
@@ -698,7 +693,7 @@ std::string runErrorTests() {
                 EINVAL
             ) != 0 ||
             repeated_buffer[0] == '\0' ||
-            std::strnlen(
+            ::strnlen(
                 repeated_buffer,
                 sizeof(repeated_buffer)
             ) >= sizeof(repeated_buffer)) {
@@ -827,7 +822,6 @@ Java_com_pesnative_NativeRuntime_nativeUcrtErrorFunctionsReport(
         return env->NewStringUTF(
             report.c_str()
         );
-
     } catch (...) {
         const char* error =
             "PES 2019 NATIVE\n"
