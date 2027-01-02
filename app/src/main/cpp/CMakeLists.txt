@@ -23,6 +23,7 @@ add_library(
     # --------------------------------------------------------
 
     native-lib.cpp
+    NativeDeepTestSuite.cpp
 
     # --------------------------------------------------------
     # TRADUTOR ARM64 / X64
@@ -218,6 +219,8 @@ message(STATUS "========================================")
 message(STATUS "Arquitetura alvo: Android ARM64")
 message(STATUS "Linguagem: C++17")
 message(STATUS "Biblioteca: pesnative")
+
+message(STATUS "Deep Test Suite: INCLUDED")
 
 message(STATUS "Tradutor ARM64/X64: ENABLED")
 message(STATUS "Windows Memory Compatibility: ENABLED")
