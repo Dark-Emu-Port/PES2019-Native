@@ -475,7 +475,8 @@ object UcrtBaseRegistry {
             n in testedLocaleFunctions ->
                 "Locale"
 
-            n in timeFunctions ->
+            n in timeFunctions ||
+                n in testedTimeFunctions ->
                 "Tempo"
 
             n in mathFunctions ->
