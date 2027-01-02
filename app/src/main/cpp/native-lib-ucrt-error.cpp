@@ -26,6 +26,28 @@ constexpr unsigned long DOSERRNO_MAX_VALUE =
     static_cast<unsigned long>(UINT32_MAX);
 
 // ============================================================
+// PRESERVAÇÃO DO ESTADO ORIGINAL
+// ============================================================
+
+struct ErrorStateGuard {
+    int saved_errno;
+    unsigned long saved_doserrno;
+
+    ErrorStateGuard()
+        : saved_errno(errno),
+          saved_doserrno(g_compat_doserrno) {
+    }
+
+    ~ErrorStateGuard() {
+        errno = saved_errno;
+        g_compat_doserrno = saved_doserrno;
+    }
+
+    ErrorStateGuard(const ErrorStateGuard&) = delete;
+    ErrorStateGuard& operator=(const ErrorStateGuard&) = delete;
+};
+
+// ============================================================
 // CAMADA DE COMPATIBILIDADE
 // Não representa a implementação Microsoft UCRT.
 // ============================================================
@@ -62,8 +84,9 @@ int compat_set_doserrno(unsigned long value) {
     return 0;
 }
 
-// Adaptador seguro inspirado em strerror_s.
-// Não é a função Microsoft strerror_s.
+// Adaptador local inspirado em strerror_s.
+// Não é a função Microsoft UCRT strerror_s.
+
 int compat_strerror_s(
     char* destination,
     size_t destination_size,
@@ -126,70 +149,137 @@ struct TestResults {
 };
 
 // ============================================================
-// CAPTURA SEGURA DO STDERR PARA TESTAR perror()
+// RESTAURAÇÃO SEGURA DO STDERR
+// ============================================================
+
+class StderrRedirect {
+public:
+    explicit StderrRedirect(int target_fd)
+        : saved_fd_(-1),
+          active_(false) {
+
+        saved_fd_ = ::dup(STDERR_FILENO);
+
+        if (saved_fd_ < 0) {
+            return;
+        }
+
+        if (std::fflush(stderr) != 0) {
+            ::close(saved_fd_);
+            saved_fd_ = -1;
+            return;
+        }
+
+        if (::dup2(target_fd, STDERR_FILENO) < 0) {
+            ::close(saved_fd_);
+            saved_fd_ = -1;
+            return;
+        }
+
+        active_ = true;
+    }
+
+    ~StderrRedirect() {
+        restore();
+    }
+
+    bool active() const {
+        return active_;
+    }
+
+    bool restore() {
+        if (!active_) {
+            return saved_fd_ >= 0;
+        }
+
+        std::fflush(stderr);
+
+        const bool restored =
+            ::dup2(saved_fd_, STDERR_FILENO) >= 0;
+
+        ::close(saved_fd_);
+
+        saved_fd_ = -1;
+        active_ = false;
+
+        return restored;
+    }
+
+    StderrRedirect(const StderrRedirect&) = delete;
+    StderrRedirect& operator=(const StderrRedirect&) = delete;
+
+private:
+    int saved_fd_;
+    bool active_;
+};
+
+// ============================================================
+// CAPTURA DE STDERR PARA TESTAR perror()
+//
+// IMPORTANTE:
+// Esta função é chamada por runErrorTests(), que já mantém
+// g_error_test_mutex bloqueado.
+// Não bloquear novamente aqui evita deadlock.
 // ============================================================
 
 bool test_perror_capture() {
-    std::lock_guard<std::mutex> lock(g_error_test_mutex);
+    const int previous_errno = errno;
 
     FILE* temporary = std::tmpfile();
 
     if (temporary == nullptr) {
+        errno = previous_errno;
         return false;
     }
 
-    const int saved_stderr = ::dup(STDERR_FILENO);
+    bool output_valid = false;
+    bool restored = false;
 
-    if (saved_stderr < 0) {
-        std::fclose(temporary);
-        return false;
-    }
-
-    bool redirected =
-        ::dup2(::fileno(temporary), STDERR_FILENO) >= 0;
-
-    if (!redirected) {
-        ::close(saved_stderr);
-        std::fclose(temporary);
-        return false;
-    }
-
-    const int previous_errno = errno;
-    errno = EINVAL;
-
-    ::perror("PES2019_NATIVE_ERROR_TEST");
-
-    std::fflush(stderr);
-
-    const bool restored =
-        ::dup2(saved_stderr, STDERR_FILENO) >= 0;
-
-    ::close(saved_stderr);
-
-    std::rewind(temporary);
-
-    char buffer[512] = {};
-
-    const size_t bytes_read =
-        std::fread(
-            buffer,
-            1,
-            sizeof(buffer) - 1,
-            temporary
+    {
+        StderrRedirect redirect(
+            ::fileno(temporary)
         );
 
-    buffer[bytes_read] = '\0';
+        if (redirect.active()) {
+            errno = EINVAL;
+
+            ::perror("PES2019_NATIVE_ERROR_TEST");
+
+            const bool flushed =
+                std::fflush(stderr) == 0;
+
+            restored = redirect.restore();
+
+            if (flushed && restored) {
+                std::rewind(temporary);
+
+                char buffer[512] = {};
+
+                const size_t bytes_read =
+                    std::fread(
+                        buffer,
+                        1,
+                        sizeof(buffer) - 1,
+                        temporary
+                    );
+
+                buffer[bytes_read] = '\0';
+
+                output_valid =
+                    bytes_read > 0 &&
+                    std::strstr(
+                        buffer,
+                        "PES2019_NATIVE_ERROR_TEST"
+                    ) != nullptr;
+            }
+        }
+    }
 
     std::fclose(temporary);
 
     errno = previous_errno;
 
-    const std::string output(buffer);
-
-    return restored &&
-        bytes_read > 0 &&
-        output.find("PES2019_NATIVE_ERROR_TEST") !=
-            std::string::npos;
+    return restored && output_valid;
 }
 
 // ============================================================
@@ -197,11 +287,16 @@ bool test_perror_capture() {
 // ============================================================
 
 std::string runErrorTests() {
-    std::lock_guard<std::mutex> test_lock(g_error_test_mutex);
+    std::lock_guard<std::mutex> test_lock(
+        g_error_test_mutex
+    );
+
+    ErrorStateGuard state_guard;
 
     TestResults t;
 
     const int original_errno = errno;
+
     const unsigned long original_doserrno =
         g_compat_doserrno;
 
@@ -246,7 +341,7 @@ std::string runErrorTests() {
     t.check(
         "strerror retorna mensagem para EINVAL",
         invalid_argument_message != nullptr &&
-            std::strlen(invalid_argument_message) > 0
+        std::strlen(invalid_argument_message) > 0
     );
 
     const char* missing_file_message =
@@ -255,7 +350,7 @@ std::string runErrorTests() {
     t.check(
         "strerror retorna mensagem para ENOENT",
         missing_file_message != nullptr &&
-            std::strlen(missing_file_message) > 0
+        std::strlen(missing_file_message) > 0
     );
 
     const char* unknown_message =
@@ -264,7 +359,7 @@ std::string runErrorTests() {
     t.check(
         "strerror trata codigo desconhecido",
         unknown_message != nullptr &&
-            std::strlen(unknown_message) > 0
+        std::strlen(unknown_message) > 0
     );
 
     // --------------------------------------------------------
@@ -285,10 +380,17 @@ std::string runErrorTests() {
         safe_result == 0
     );
 
+    const size_t message_length =
+        std::strnlen(
+            message_buffer,
+            sizeof(message_buffer)
+        );
+
     t.check(
         "strerror_s compativel produz texto terminado",
         message_buffer[0] != '\0' &&
-            message_buffer[sizeof(message_buffer) - 1] == '\0'
+        message_length > 0 &&
+        message_length < sizeof(message_buffer)
     );
 
     char small_buffer[2] = {'X', 'X'};
@@ -303,7 +405,7 @@ std::string runErrorTests() {
     t.check(
         "strerror_s rejeita buffer insuficiente",
         small_result == ERANGE &&
-            small_buffer[0] == '\0'
+        small_buffer[0] == '\0'
     );
 
     const int null_buffer_result =
@@ -342,7 +444,7 @@ std::string runErrorTests() {
     t.check(
         "_set_errno compativel define ERANGE",
         set_errno_result == 0 &&
-            errno == ERANGE
+        errno == ERANGE
     );
 
     int retrieved_errno = -1;
@@ -353,7 +455,7 @@ std::string runErrorTests() {
     t.check(
         "_get_errno compativel recupera valor",
         get_errno_result == 0 &&
-            retrieved_errno == ERANGE
+        retrieved_errno == ERANGE
     );
 
     const int get_errno_null =
@@ -370,7 +472,7 @@ std::string runErrorTests() {
     t.check(
         "_set_errno aceita restauracao para zero",
         set_errno_zero == 0 &&
-            errno == 0
+        errno == 0
     );
 
     // --------------------------------------------------------
@@ -383,7 +485,7 @@ std::string runErrorTests() {
     t.check(
         "_set_doserrno compativel aceita valor valido",
         set_doserrno_result == 0 &&
-            g_compat_doserrno == 1234UL
+        g_compat_doserrno == 1234UL
     );
 
     unsigned long retrieved_doserrno = 0;
@@ -394,7 +496,7 @@ std::string runErrorTests() {
     t.check(
         "_get_doserrno compativel recupera valor",
         get_doserrno_result == 0 &&
-            retrieved_doserrno == 1234UL
+        retrieved_doserrno == 1234UL
     );
 
     const int get_doserrno_null =
@@ -411,7 +513,7 @@ std::string runErrorTests() {
     t.check(
         "_set_doserrno aceita limite de 32 bits",
         set_doserrno_max == 0 &&
-            g_compat_doserrno == DOSERRNO_MAX_VALUE
+        g_compat_doserrno == DOSERRNO_MAX_VALUE
     );
 
     const int set_doserrno_overflow =
@@ -422,7 +524,7 @@ std::string runErrorTests() {
     t.check(
         "_set_doserrno rejeita overflow",
         set_doserrno_overflow == ERANGE &&
-            g_compat_doserrno == DOSERRNO_MAX_VALUE
+        g_compat_doserrno == DOSERRNO_MAX_VALUE
     );
 
     const int set_doserrno_null_state =
@@ -431,14 +533,15 @@ std::string runErrorTests() {
     t.check(
         "_set_doserrno aceita limpeza do estado",
         set_doserrno_null_state == 0 &&
-            g_compat_doserrno == 0UL
+        g_compat_doserrno == 0UL
     );
 
     // --------------------------------------------------------
     // 06 - perror
     // --------------------------------------------------------
 
-    const bool perror_ok = test_perror_capture();
+    const bool perror_ok =
+        test_perror_capture();
 
     t.check(
         "perror escreve mensagem no stderr",
@@ -452,66 +555,132 @@ std::string runErrorTests() {
     constexpr int THREAD_COUNT = 4;
     constexpr int THREAD_ITERATIONS = 1000;
 
-    std::atomic<int> thread_failures{0};
+    std::atomic<int> errno_thread_failures{0};
+    std::atomic<int> doserrno_thread_failures{0};
 
     const int main_errno_before_threads = errno;
+
     const unsigned long main_doserrno_before_threads =
         g_compat_doserrno;
 
     std::vector<std::thread> workers;
-    workers.reserve(THREAD_COUNT);
 
-    for (int thread_index = 0;
-         thread_index < THREAD_COUNT;
-         ++thread_index) {
+    bool thread_creation_ok = true;
+    bool thread_join_ok = true;
 
-        workers.emplace_back([thread_index, &thread_failures]() {
-            const int expected_errno =
-                1000 + thread_index;
+    try {
+        workers.reserve(THREAD_COUNT);
 
-            const unsigned long expected_doserrno =
-                2000UL +
-                static_cast<unsigned long>(thread_index);
+        for (int thread_index = 0;
+             thread_index < THREAD_COUNT;
+             ++thread_index) {
 
-            for (int iteration = 0;
-                 iteration < THREAD_ITERATIONS;
-                 ++iteration) {
+            workers.emplace_back(
+                [thread_index,
+                 &errno_thread_failures,
+                 &doserrno_thread_failures]() {
 
-                errno = expected_errno;
+                    const int expected_errno =
+                        1000 + thread_index;
 
-                g_compat_doserrno =
-                    expected_doserrno;
+                    const unsigned long expected_doserrno =
+                        2000UL +
+                        static_cast<unsigned long>(
+                            thread_index
+                        );
 
-                if (errno != expected_errno ||
-                    g_compat_doserrno != expected_doserrno) {
+                    for (int iteration = 0;
+                         iteration < THREAD_ITERATIONS;
+                         ++iteration) {
 
-                    thread_failures.fetch_add(
-                        1,
-                        std::memory_order_relaxed
-                    );
+                        errno = expected_errno;
+
+                        g_compat_doserrno =
+                            expected_doserrno;
+
+                        if (errno != expected_errno) {
+                            errno_thread_failures.fetch_add(
+                                1,
+                                std::memory_order_relaxed
+                            );
+                        }
+
+                        if (g_compat_doserrno !=
+                            expected_doserrno) {
+
+                            doserrno_thread_failures.fetch_add(
+                                1,
+                                std::memory_order_relaxed
+                            );
+                        }
+                    }
                 }
-            }
-        });
+            );
+        }
+    } catch (...) {
+        thread_creation_ok = false;
     }
+
+    // Sempre aguarda as threads que conseguiram ser criadas.
 
     for (std::thread& worker : workers) {
         if (worker.joinable()) {
-            worker.join();
+            try {
+                worker.join();
+            } catch (...) {
+                thread_join_ok = false;
+
+                if (worker.joinable()) {
+                    try {
+                        worker.detach();
+                    } catch (...) {
+                        thread_join_ok = false;
+                    }
+                }
+            }
         }
     }
 
+    const bool all_threads_created =
+        thread_creation_ok &&
+        workers.size() == THREAD_COUNT;
+
+    const bool all_threads_joined =
+        thread_join_ok;
+
+    t.check(
+        "criacao das quatro threads concluida",
+        all_threads_created
+    );
+
+    t.check(
+        "threads finalizadas corretamente",
+        all_threads_joined
+    );
+
     t.check(
         "errno permanece isolado entre threads",
-        thread_failures.load(
+        all_threads_created &&
+        all_threads_joined &&
+        errno_thread_failures.load(
             std::memory_order_relaxed
         ) == 0
     );
 
     t.check(
         "doserrno compativel permanece isolado entre threads",
+        all_threads_created &&
+        all_threads_joined &&
+        doserrno_thread_failures.load(
+            std::memory_order_relaxed
+        ) == 0
+    );
+
+    t.check(
+        "estado principal permanece isolado das threads",
         errno == main_errno_before_threads &&
-            g_compat_doserrno ==
-                main_doserrno_before_threads
+        g_compat_doserrno ==
+            main_doserrno_before_threads
     );
 
     // --------------------------------------------------------
@@ -528,7 +697,11 @@ std::string runErrorTests() {
                 sizeof(repeated_buffer),
                 EINVAL
             ) != 0 ||
-            repeated_buffer[0] == '\0') {
+            repeated_buffer[0] == '\0' ||
+            std::strnlen(
+                repeated_buffer,
+                sizeof(repeated_buffer)
+            ) >= sizeof(repeated_buffer)) {
 
             stability_ok = false;
             break;
@@ -648,7 +821,8 @@ Java_com_pesnative_NativeRuntime_nativeUcrtErrorFunctionsReport(
     jobject /* thiz */
 ) {
     try {
-        const std::string report = runErrorTests();
+        const std::string report =
+            runErrorTests();
 
         return env->NewStringUTF(
             report.c_str()
