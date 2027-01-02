@@ -7,11 +7,21 @@ object UcrtBaseRegistry {
     private val functions =
         linkedMapOf<String, UcrtBaseFunction>()
 
+    /*
+     * Registra equivalentes Android que passaram pelos testes.
+     *
+     * IMPORTANTE:
+     * Um equivalente Android testado não significa que a
+     * implementação Microsoft UCRT esteja concluída.
+     */
+    private val androidEquivalentVerified =
+        linkedSetOf<String>()
+
     private fun normalize(name: String): String =
         name.trim().lowercase(Locale.ROOT)
 
     // ==================================================
-    // FUNÇÕES DE MEMÓRIA
+    // MEMÓRIA
     // ==================================================
 
     private val memoryFunctions = setOf(
@@ -32,15 +42,8 @@ object UcrtBaseRegistry {
         "_aligned_malloc", "_aligned_free"
     )
 
-    // ==================================================
-    // HEAP
-    // ==================================================
-
     private val testedHeapFunctions = listOf(
-        "malloc",
-        "calloc",
-        "realloc",
-        "free"
+        "malloc", "calloc", "realloc", "free"
     )
 
     // ==================================================
@@ -63,7 +66,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // ENTRADA E SAÍDA
+    // STDIO E ARQUIVOS
     // ==================================================
 
     private val testedStdioFunctions = listOf(
@@ -125,11 +128,12 @@ object UcrtBaseRegistry {
         "log10f", "floorf", "ceilf",
         "roundf", "truncf", "fmodf", "fabsf",
         "sinh", "cosh", "tanh",
-        "sinhf", "coshf", "tanhf"
+        "sinhf", "coshf", "tanhf",
+        "_finite", "_isnan", "cbrtf", "ldexp"
     )
 
     // ==================================================
-    // DATA E HORA
+    // TEMPO
     // ==================================================
 
     private val testedTimeFunctions = listOf(
@@ -151,7 +155,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // CTYPE
+    // CARACTERES
     // ==================================================
 
     private val testedCtypeFunctions = listOf(
@@ -162,10 +166,6 @@ object UcrtBaseRegistry {
         "toupper"
     )
 
-    // ==================================================
-    // WCTYPE
-    // ==================================================
-
     private val testedWctypeFunctions = listOf(
         "iswalpha", "iswdigit", "iswalnum",
         "iswlower", "iswupper", "iswspace",
@@ -175,7 +175,7 @@ object UcrtBaseRegistry {
     )
 
     // ==================================================
-    // WCHAR
+    // WIDE CHARACTERS
     // ==================================================
 
     private val testedWcharFunctions = listOf(
@@ -185,10 +185,6 @@ object UcrtBaseRegistry {
         "wcsstr", "wcspbrk", "wcsspn",
         "wcscspn"
     )
-
-    // ==================================================
-    // CONVERSÃO NUMÉRICA WCHAR
-    // ==================================================
 
     private val testedWcharConvertFunctions = listOf(
         "wcstol", "wcstoul", "wcstoll",
@@ -222,35 +218,22 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private val testedEnvironmentFunctions = listOf(
-        "getenv",
-        "setenv",
-        "unsetenv",
-        "putenv"
+        "getenv", "setenv", "unsetenv", "putenv"
     )
 
     private val microsoftEnvironmentFunctions = setOf(
-        "getenv_s",
-        "_getenv_s",
-        "_putenv",
-        "_putenv_s",
-        "_dupenv_s",
-        "_wdupenv_s",
-        "_wgetenv",
-        "_wputenv",
-        "_wputenv_s"
+        "getenv_s", "_getenv_s",
+        "_putenv", "_putenv_s",
+        "_dupenv_s", "_wdupenv_s",
+        "_wgetenv", "_wputenv", "_wputenv_s"
     )
 
     private val environmentPrefixes = listOf(
-        "getenv",
-        "_getenv",
-        "setenv",
-        "unsetenv",
-        "putenv",
-        "_putenv",
-        "_dupenv",
-        "_wdupenv",
-        "_wgetenv",
-        "_wputenv"
+        "getenv", "_getenv",
+        "setenv", "unsetenv",
+        "putenv", "_putenv",
+        "_dupenv", "_wdupenv",
+        "_wgetenv", "_wputenv"
     )
 
     // ==================================================
@@ -262,59 +245,27 @@ object UcrtBaseRegistry {
     )
 
     private val microsoftProcessFunctions = setOf(
-        "_getpid",
-        "_cwait",
-        "_pclose",
-        "_popen",
-        "_wpopen",
-        "_wsystem",
-        "_spawnl",
-        "_spawnle",
-        "_spawnlp",
-        "_spawnlpe",
-        "_spawnv",
-        "_spawnve",
-        "_spawnvp",
-        "_spawnvpe",
-        "_wspawnl",
-        "_wspawnle",
-        "_wspawnlp",
-        "_wspawnlpe",
-        "_wspawnv",
-        "_wspawnve",
-        "_wspawnvp",
-        "_wspawnvpe",
-        "_execl",
-        "_execle",
-        "_execlp",
-        "_execlpe",
-        "_execv",
-        "_execve",
-        "_execvp",
-        "_execvpe",
-        "_wexecl",
-        "_wexecle",
-        "_wexeclp",
-        "_wexeclpe",
-        "_wexecv",
-        "_wexecve",
-        "_wexecvp",
-        "_wexecvpe"
+        "_getpid", "_cwait", "_pclose",
+        "_popen", "_wpopen", "_wsystem",
+        "_spawnl", "_spawnle", "_spawnlp",
+        "_spawnlpe", "_spawnv", "_spawnve",
+        "_spawnvp", "_spawnvpe",
+        "_wspawnl", "_wspawnle", "_wspawnlp",
+        "_wspawnlpe", "_wspawnv", "_wspawnve",
+        "_wspawnvp", "_wspawnvpe",
+        "_execl", "_execle", "_execlp",
+        "_execlpe", "_execv", "_execve",
+        "_execvp", "_execvpe",
+        "_wexecl", "_wexecle", "_wexeclp",
+        "_wexeclpe", "_wexecv", "_wexecve",
+        "_wexecvp", "_wexecvpe"
     )
 
     private val processPrefixes = listOf(
-        "_getpid",
-        "getpid",
-        "system",
-        "_wsystem",
-        "_spawn",
-        "_wspawn",
-        "_exec",
-        "_wexec",
-        "_cwait",
-        "_popen",
-        "_wpopen",
-        "_pclose"
+        "_getpid", "getpid", "system",
+        "_wsystem", "_spawn", "_wspawn",
+        "_exec", "_wexec", "_cwait",
+        "_popen", "_wpopen", "_pclose"
     )
 
     // ==================================================
@@ -322,32 +273,21 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private val testedThreadsFunctions = listOf(
-        "std::thread",
-        "std::mutex",
-        "std::atomic",
-        "cooperative_thread_stop"
+        "std::thread", "std::mutex",
+        "std::atomic", "cooperative_thread_stop"
     )
 
     private val microsoftThreadsFunctions = setOf(
-        "_beginthread",
-        "_beginthreadex",
-        "_endthread",
-        "_endthreadex",
-        "_getptd",
-        "_getptd_noexit"
+        "_beginthread", "_beginthreadex",
+        "_endthread", "_endthreadex",
+        "_getptd", "_getptd_noexit"
     )
 
     private val threadsPrefixes = listOf(
-        "_beginthread",
-        "_endthread",
-        "_getptd",
-        "_lock",
-        "_unlock",
-        "_mtx",
-        "std::thread",
-        "std::mutex",
-        "std::atomic",
-        "cooperative_thread_stop"
+        "_beginthread", "_endthread",
+        "_getptd", "_lock", "_unlock",
+        "_mtx", "std::thread", "std::mutex",
+        "std::atomic", "cooperative_thread_stop"
     )
 
     // ==================================================
@@ -355,127 +295,78 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private val testedFilesystemFunctions = listOf(
-        "mkdir",
-        "rmdir",
-        "open",
-        "close",
-        "read",
-        "write",
-        "lseek",
-        "stat",
-        "access",
-        "rename",
-        "unlink",
-        "getcwd",
-        "opendir",
-        "readdir",
+        "mkdir", "rmdir", "open", "close",
+        "read", "write", "lseek", "stat",
+        "access", "rename", "unlink",
+        "getcwd", "opendir", "readdir",
         "closedir"
     )
 
     // ==================================================
-    // ERROR
+    // ERROS
     // ==================================================
 
     private val testedErrorFunctions = listOf(
-        "errno",
-        "strerror",
-        "strerror_s",
-        "perror",
-        "_get_errno",
-        "_set_errno",
-        "_get_doserrno",
-        "_set_doserrno"
+        "errno", "strerror", "strerror_s",
+        "perror", "_get_errno", "_set_errno",
+        "_get_doserrno", "_set_doserrno"
     )
 
     private val microsoftErrorFunctions = setOf(
-        "_get_errno",
-        "_set_errno",
-        "_get_doserrno",
-        "_set_doserrno",
+        "_get_errno", "_set_errno",
+        "_get_doserrno", "_set_doserrno",
         "strerror_s"
     )
 
     private val errorPrefixes = listOf(
-        "errno",
-        "_errno",
-        "__errno",
-        "_get_errno",
-        "_set_errno",
-        "_get_doserrno",
-        "_set_doserrno",
-        "strerror",
-        "perror"
+        "errno", "_errno", "__errno",
+        "_get_errno", "_set_errno",
+        "_get_doserrno", "_set_doserrno",
+        "strerror", "perror"
     )
 
     // ==================================================
-    // SIGNAL
+    // SINAIS
     // ==================================================
 
     private val testedSignalFunctions = listOf(
-        "signal",
-        "raise"
+        "signal", "raise"
     )
 
     private val microsoftSignalFunctions = setOf(
-        "signal",
-        "raise"
+        "signal", "raise"
     )
 
     private val testedPosixSignalFunctions = listOf(
-        "sigaction",
-        "sigemptyset",
-        "sigfillset",
-        "sigaddset",
-        "sigdelset",
-        "sigismember",
-        "sigprocmask",
-        "sigpending",
-        "pthread_sigmask"
+        "sigaction", "sigemptyset", "sigfillset",
+        "sigaddset", "sigdelset", "sigismember",
+        "sigprocmask", "sigpending", "pthread_sigmask"
     )
 
     private val signalPrefixes = listOf(
-        "signal",
-        "raise",
-        "_signal"
+        "signal", "raise", "_signal"
     )
 
     // ==================================================
-    // SEARCH / SORT
+    // PESQUISA E ORDENAÇÃO
     // ==================================================
 
     private val testedSearchSortFunctions = listOf(
-        "qsort",
-        "bsearch"
+        "qsort", "bsearch"
     )
 
     private val microsoftSearchSortFunctions = setOf(
-        "qsort",
-        "bsearch"
+        "qsort", "bsearch"
     )
 
     private val searchSortPrefixes = listOf(
-        "qsort",
-        "bsearch",
-        "_lfind",
-        "_lsearch",
-        "_qsort"
+        "qsort", "bsearch",
+        "_lfind", "_lsearch", "_qsort"
     )
 
     // ==================================================
-    // RUNTIME
+    // RUNTIME C++
     // ==================================================
-
-    /*
-     * Testes seguros do runtime C++ disponíveis no Android.
-     *
-     * Estes símbolos não representam a implementação
-     * Microsoft UCRT. São equivalentes/recursos do runtime
-     * C++ utilizado pelo aplicativo Android.
-     *
-     * Nenhuma função de encerramento do processo,
-     * inicialização interna do CRT ou manipulador fatal
-     * deve ser executada pelos testes deste grupo.
-     */
 
     private val testedRuntimeFunctions = listOf(
         "std::uncaught_exceptions",
@@ -486,25 +377,13 @@ object UcrtBaseRegistry {
         "std::set_new_handler"
     )
 
-    /*
-     * Funções Microsoft CRT/UCRT relacionadas à inicialização,
-     * configuração e gerenciamento interno do runtime.
-     *
-     * A presença nesta lista significa que o símbolo foi
-     * catalogado, não que esteja implementado ou testado.
-     */
-
     private val microsoftRuntimeFunctions = setOf(
-        "_initterm",
-        "_initterm_e",
+        "_initterm", "_initterm_e",
         "_initialize_onexit_table",
         "_register_onexit_function",
         "_execute_onexit_table",
-        "_crt_atexit",
-        "_crt_at_quick_exit",
-        "_cexit",
-        "_c_exit",
-        "_set_app_type",
+        "_crt_atexit", "_crt_at_quick_exit",
+        "_cexit", "_c_exit", "_set_app_type",
         "_configure_narrow_argv",
         "_configure_wide_argv",
         "_initialize_narrow_environment",
@@ -518,45 +397,25 @@ object UcrtBaseRegistry {
         "_invalid_parameter",
         "_invalid_parameter_noinfo",
         "_invalid_parameter_noinfo_noreturn",
-        "_invoke_watson",
-        "_purecall",
-        "_amsg_exit"
+        "_invoke_watson", "_purecall", "_amsg_exit"
     )
 
     private val runtimePrefixes = listOf(
-        "_initterm",
-        "_initialize",
-        "_configure",
-        "_seh",
-        "__seh",
-        "__security",
-        "__report",
-        "_invalid_parameter",
-        "_invoke_watson",
-        "_set_invalid_parameter",
-        "_crt",
-        "__crt",
-        "_purecall",
-        "_set_app_type",
-        "_register",
-        "_execute_onexit",
-        "_initialize_onexit",
-        "_cexit",
-        "_c_exit",
-        "_crt_atexit",
-        "_crt_at_quick_exit",
-        "_amsg_exit",
-        "atexit",
-        "at_quick_exit",
+        "_initterm", "_initialize", "_configure",
+        "_seh", "__seh", "__security",
+        "__report", "_invalid_parameter",
+        "_invoke_watson", "_set_invalid_parameter",
+        "_crt", "__crt", "_purecall",
+        "_set_app_type", "_register",
+        "_execute_onexit", "_initialize_onexit",
+        "_cexit", "_c_exit", "_crt_atexit",
+        "_crt_at_quick_exit", "_amsg_exit",
+        "atexit", "at_quick_exit",
         "std::uncaught_exceptions",
         "std::current_exception",
-        "std::get_terminate",
-        "std::set_terminate",
-        "std::get_new_handler",
-        "std::set_new_handler",
-        "abort",
-        "exit",
-        "_exit"
+        "std::get_terminate", "std::set_terminate",
+        "std::get_new_handler", "std::set_new_handler",
+        "abort", "exit", "_exit"
     )
 
     // ==================================================
@@ -564,20 +423,17 @@ object UcrtBaseRegistry {
     // ==================================================
 
     private fun categoryFor(name: String): String {
-
         val n = normalize(name)
 
         return when {
+            n in testedPosixSignalFunctions ->
+                "Sinais POSIX/Bionic"
 
             n in testedSignalFunctions ||
                 n in microsoftSignalFunctions ||
                 signalPrefixes.any { n.startsWith(it) } ->
                 "Sinais e tratamento de sinais"
 
-            n in testedPosixSignalFunctions ->
-                "Sinais POSIX/Bionic"
-
-            // ERROR deve ser verificado antes de RUNTIME.
             n in testedErrorFunctions ||
                 n in microsoftErrorFunctions ||
                 errorPrefixes.any { n.startsWith(it) } ->
@@ -628,13 +484,6 @@ object UcrtBaseRegistry {
             n in testedFilesystemFunctions ->
                 "Filesystem POSIX/Bionic"
 
-            stdioPrefixes.any { n.startsWith(it) } ->
-                "Entrada e saída formatada"
-
-            filePrefixes.any { n.startsWith(it) } ->
-                "Arquivos"
-
-            // RUNTIME antes de THREADS e STRINGS.
             n in testedRuntimeFunctions ||
                 n in microsoftRuntimeFunctions ||
                 runtimePrefixes.any { n.startsWith(it) } ->
@@ -642,6 +491,12 @@ object UcrtBaseRegistry {
 
             threadsPrefixes.any { n.startsWith(it) } ->
                 "Threads e sincronização"
+
+            stdioPrefixes.any { n.startsWith(it) } ->
+                "Entrada e saída formatada"
+
+            filePrefixes.any { n.startsWith(it) } ->
+                "Arquivos"
 
             stringPrefixes.any { n.startsWith(it) } ->
                 "Strings e caracteres"
@@ -663,7 +518,6 @@ object UcrtBaseRegistry {
         val n = normalize(name)
 
         return when {
-
             n in criticalMemoryFunctions ->
                 UcrtFunctionPriority.CRITICAL
 
@@ -703,7 +557,6 @@ object UcrtBaseRegistry {
 
     @Synchronized
     fun identify(name: String): UcrtBaseFunction? {
-
         val key = normalize(name)
 
         if (key.isEmpty()) return null
@@ -719,8 +572,7 @@ object UcrtBaseRegistry {
             category = category,
             priority = priorityFor(name, category),
             status = UcrtFunctionStatus.IDENTIFIED,
-            description =
-                "Símbolo identificado na análise estática."
+            description = "Símbolo identificado na análise estática."
         )
 
         functions[key] = function
@@ -734,7 +586,6 @@ object UcrtBaseRegistry {
 
     @Synchronized
     fun register(function: UcrtBaseFunction): Boolean {
-
         val key = normalize(function.name)
 
         if (key.isEmpty()) return false
@@ -742,7 +593,6 @@ object UcrtBaseRegistry {
         val existing = functions[key]
 
         if (existing != null) {
-
             functions[key] = existing.copy(
                 category = function.category,
                 priority = function.priority,
@@ -750,16 +600,14 @@ object UcrtBaseRegistry {
                     existing.description
                 },
                 dependencies = (
-                    existing.dependencies +
-                        function.dependencies
-                    ).distinct()
+                    existing.dependencies + function.dependencies
+                ).distinct()
             )
 
             return false
         }
 
         functions[key] = function
-
         return true
     }
 
@@ -767,38 +615,29 @@ object UcrtBaseRegistry {
     fun registerAll(
         items: Collection<UcrtBaseFunction>
     ): Int {
-
         var added = 0
 
         for (item in items) {
-            if (register(item)) {
-                added++
-            }
+            if (register(item)) added++
         }
 
         return added
     }
 
     // ==================================================
-    // BUSCA
+    // CONSULTAS
     // ==================================================
 
     @Synchronized
     fun find(name: String): UcrtBaseFunction? =
         functions[normalize(name)]
 
-    // ==================================================
-    // LISTAGEM
-    // ==================================================
-
     @Synchronized
     fun all(): List<UcrtBaseFunction> =
         functions.values.toList()
 
     @Synchronized
-    fun byCategory(
-        category: String
-    ): List<UcrtBaseFunction> =
+    fun byCategory(category: String): List<UcrtBaseFunction> =
         functions.values.filter {
             it.category.equals(category, true)
         }
@@ -832,49 +671,55 @@ object UcrtBaseRegistry {
         name: String,
         status: UcrtFunctionStatus
     ): Boolean {
-
         val key = normalize(name)
-
         val current = functions[key] ?: return false
 
-        functions[key] = current.copy(
-            status = status
-        )
-
+        functions[key] = current.copy(status = status)
         return true
     }
 
     // ==================================================
-    // REGISTRO CENTRALIZADO
+    // EQUIVALENTES ANDROID
     // ==================================================
+
+    /*
+     * Os métodos mark...FunctionsImplemented mantêm os nomes
+     * antigos para compatibilidade com o restante do projeto.
+     *
+     * Agora eles registram somente que o equivalente Android
+     * passou pelos testes. Não alteram o status UCRTBASE.
+     *
+     * Para marcar uma implementação Microsoft realmente
+     * concluída, utilize updateStatus(name, IMPLEMENTED)
+     * depois de implementar e testar a compatibilidade.
+     */
 
     @Synchronized
     private fun markFunctionsImplemented(
         names: List<String>
     ): Int {
-
         var updated = 0
 
         for (name in names) {
+            val key = normalize(name)
 
-            identify(name) ?: continue
+            if (key.isEmpty()) continue
 
-            val current = find(name) ?: continue
-
-            if (current.status != UcrtFunctionStatus.IMPLEMENTED) {
-
-                if (updateStatus(
-                        name,
-                        UcrtFunctionStatus.IMPLEMENTED
-                    )
-                ) {
-                    updated++
-                }
+            if (androidEquivalentVerified.add(key)) {
+                updated++
             }
         }
 
         return updated
     }
+
+    @Synchronized
+    fun isAndroidEquivalentVerified(name: String): Boolean =
+        normalize(name) in androidEquivalentVerified
+
+    @Synchronized
+    fun androidEquivalentVerified(): List<String> =
+        androidEquivalentVerified.toList()
 
     // ==================================================
     // HEAP
@@ -929,7 +774,7 @@ object UcrtBaseRegistry {
         testedMathFunctions.toList()
 
     // ==================================================
-    // DATA E HORA
+    // TEMPO
     // ==================================================
 
     fun markTimeFunctionsImplemented(): Int =
@@ -981,7 +826,7 @@ object UcrtBaseRegistry {
         testedWcharFunctions.toList()
 
     // ==================================================
-    // CONVERSÃO NUMÉRICA WCHAR
+    // CONVERSÃO WCHAR
     // ==================================================
 
     fun markWcharConvertFunctionsImplemented(): Int =
@@ -1081,7 +926,7 @@ object UcrtBaseRegistry {
         testedFilesystemFunctions.toList()
 
     // ==================================================
-    // ERROR
+    // ERROS
     // ==================================================
 
     fun markErrorFunctionsImplemented(): Int =
@@ -1097,7 +942,7 @@ object UcrtBaseRegistry {
         microsoftErrorFunctions.toList()
 
     // ==================================================
-    // SIGNAL
+    // SINAIS
     // ==================================================
 
     fun markSignalFunctionsImplemented(): Int =
@@ -1112,7 +957,6 @@ object UcrtBaseRegistry {
     fun microsoftSignalFunctions(): List<String> =
         microsoftSignalFunctions.toList()
 
-    @Synchronized
     fun markPosixSignalFunctionsImplemented(): Int =
         markFunctionsImplemented(testedPosixSignalFunctions)
 
@@ -1123,10 +967,9 @@ object UcrtBaseRegistry {
         testedPosixSignalFunctions.toList()
 
     // ==================================================
-    // SEARCH / SORT
+    // PESQUISA E ORDENAÇÃO
     // ==================================================
 
-    @Synchronized
     fun markSearchSortFunctionsImplemented(): Int =
         markFunctionsImplemented(testedSearchSortFunctions)
 
@@ -1143,15 +986,6 @@ object UcrtBaseRegistry {
     // RUNTIME
     // ==================================================
 
-    /*
-     * Marca somente os testes do runtime C++ Android.
-     *
-     * Não marca os símbolos Microsoft UCRT como verificados.
-     * A função só deve ser chamada após aprovação de todos
-     * os testes e microtestes do relatório RUNTIME.
-     */
-
-    @Synchronized
     fun markRuntimeFunctionsImplemented(): Int =
         markFunctionsImplemented(testedRuntimeFunctions)
 
@@ -1169,8 +1003,11 @@ object UcrtBaseRegistry {
     // ==================================================
 
     @Synchronized
-    fun remove(name: String): Boolean =
-        functions.remove(normalize(name)) != null
+    fun remove(name: String): Boolean {
+        val key = normalize(name)
+        androidEquivalentVerified.remove(key)
+        return functions.remove(key) != null
+    }
 
     // ==================================================
     // LIMPEZA
@@ -1179,6 +1016,7 @@ object UcrtBaseRegistry {
     @Synchronized
     fun clear() {
         functions.clear()
+        androidEquivalentVerified.clear()
     }
 
     // ==================================================
@@ -1187,49 +1025,49 @@ object UcrtBaseRegistry {
 
     @Synchronized
     fun statistics(): Map<String, Int> {
+        val values = functions.values.toList()
 
-        val values = functions.values
+        fun normalizedSet(names: Collection<String>): Set<String> =
+            names.mapTo(linkedSetOf()) { normalize(it) }
 
-        fun implementedCount(names: List<String>): Int {
-            val normalizedNames = names.mapTo(HashSet()) {
-                normalize(it)
-            }
+        fun equivalentCount(names: Collection<String>): Int {
+            val keys = normalizedSet(names)
+            return keys.count { it in androidEquivalentVerified }
+        }
+
+        fun ucrtImplementedCount(names: Collection<String>): Int {
+            val keys = normalizedSet(names)
 
             return values.count {
-                normalize(it.name) in normalizedNames &&
+                normalize(it.name) in keys &&
                     it.status == UcrtFunctionStatus.IMPLEMENTED
             }
         }
 
-        val heapImplemented =
-            implementedCount(testedHeapFunctions)
-
-        val processImplemented =
-            implementedCount(testedProcessFunctions)
-
-        val threadsImplemented =
-            implementedCount(testedThreadsFunctions)
-
-        val filesystemImplemented =
-            implementedCount(testedFilesystemFunctions)
-
-        val errorImplemented =
-            implementedCount(testedErrorFunctions)
-
-        val signalImplemented =
-            implementedCount(testedSignalFunctions)
-
-        val posixSignalImplemented =
-            implementedCount(testedPosixSignalFunctions)
-
-        val searchSortImplemented =
-            implementedCount(testedSearchSortFunctions)
-
-        val runtimeImplemented =
-            implementedCount(testedRuntimeFunctions)
+        val allEquivalentGroups = listOf(
+            testedHeapFunctions,
+            testedStringFunctions,
+            testedStdioFunctions,
+            testedMathFunctions,
+            testedTimeFunctions,
+            testedCtypeFunctions,
+            testedWctypeFunctions,
+            testedWcharFunctions,
+            testedWcharConvertFunctions,
+            testedMultibyteFunctions,
+            testedLocaleFunctions,
+            testedEnvironmentFunctions,
+            testedProcessFunctions,
+            testedThreadsFunctions,
+            testedFilesystemFunctions,
+            testedErrorFunctions,
+            testedSignalFunctions,
+            testedPosixSignalFunctions,
+            testedSearchSortFunctions,
+            testedRuntimeFunctions
+        ).flatten().distinct()
 
         return mapOf(
-
             "total" to values.size,
 
             "identified" to values.count {
@@ -1256,137 +1094,140 @@ object UcrtBaseRegistry {
                 it.priority == UcrtFunctionPriority.HIGH
             },
 
+            "android_equivalent_verified" to
+                androidEquivalentVerified.size,
+
+            "android_equivalent_catalog_total" to
+                allEquivalentGroups.size,
+
             // HEAP
 
             "heap_total" to testedHeapFunctions.size,
-            "heap_tested" to heapImplemented,
-            "heap_implemented" to heapImplemented,
-            "heap_not_tested" to
-                (testedHeapFunctions.size - heapImplemented),
+            "heap_tested" to equivalentCount(testedHeapFunctions),
+            "heap_implemented" to ucrtImplementedCount(testedHeapFunctions),
+            "heap_not_tested" to (
+                testedHeapFunctions.size -
+                    equivalentCount(testedHeapFunctions)
+                ),
 
             // PROCESS
 
             "process_total" to microsoftProcessFunctions.size,
-            "process_tested" to processImplemented,
-            "process_implemented" to processImplemented,
-            "process_not_tested" to
-                (microsoftProcessFunctions.size - processImplemented),
+            "process_tested" to equivalentCount(testedProcessFunctions),
+            "process_implemented" to
+                ucrtImplementedCount(microsoftProcessFunctions),
+            "process_not_tested" to (
+                microsoftProcessFunctions.size -
+                    ucrtImplementedCount(microsoftProcessFunctions)
+                ),
 
             // THREADS
 
             "threads_total" to microsoftThreadsFunctions.size,
-            "threads_tested" to threadsImplemented,
-            "threads_implemented" to threadsImplemented,
-            "threads_not_tested" to
-                (microsoftThreadsFunctions.size - threadsImplemented),
+            "threads_tested" to equivalentCount(testedThreadsFunctions),
+            "threads_implemented" to
+                ucrtImplementedCount(microsoftThreadsFunctions),
+            "threads_not_tested" to (
+                microsoftThreadsFunctions.size -
+                    ucrtImplementedCount(microsoftThreadsFunctions)
+                ),
+            "threads_equivalent_total" to testedThreadsFunctions.size,
+            "threads_microsoft_ucrt_verified" to
+                ucrtImplementedCount(microsoftThreadsFunctions),
 
-            "threads_equivalent_total" to
-                testedThreadsFunctions.size,
-
-            "threads_microsoft_ucrt_verified" to 0,
-
-            // FILESYSTEM POSIX/BIONIC
+            // FILESYSTEM
 
             "filesystem_total" to testedFilesystemFunctions.size,
-
-            "filesystem_tested" to filesystemImplemented,
-
-            "filesystem_implemented" to filesystemImplemented,
-
-            "filesystem_not_tested" to
-                (testedFilesystemFunctions.size - filesystemImplemented),
-
+            "filesystem_tested" to
+                equivalentCount(testedFilesystemFunctions),
+            "filesystem_implemented" to
+                ucrtImplementedCount(testedFilesystemFunctions),
+            "filesystem_not_tested" to (
+                testedFilesystemFunctions.size -
+                    equivalentCount(testedFilesystemFunctions)
+                ),
             "filesystem_microsoft_ucrt_verified" to 0,
 
-            // ERROR
+            // ERROS
 
             "error_total" to testedErrorFunctions.size,
+            "error_tested" to equivalentCount(testedErrorFunctions),
+            "error_implemented" to
+                ucrtImplementedCount(microsoftErrorFunctions),
+            "error_not_tested" to (
+                testedErrorFunctions.size -
+                    equivalentCount(testedErrorFunctions)
+                ),
+            "error_microsoft_ucrt_verified" to
+                ucrtImplementedCount(microsoftErrorFunctions),
 
-            "error_tested" to errorImplemented,
-
-            "error_implemented" to errorImplemented,
-
-            "error_not_tested" to
-                (testedErrorFunctions.size - errorImplemented),
-
-            "error_microsoft_ucrt_verified" to 0,
-
-            // SIGNAL - APIs C
+            // SINAIS
 
             "signal_total" to testedSignalFunctions.size,
-
-            "signal_tested" to signalImplemented,
-
-            "signal_implemented" to signalImplemented,
-
-            "signal_not_tested" to
-                (testedSignalFunctions.size - signalImplemented),
-
+            "signal_tested" to equivalentCount(testedSignalFunctions),
+            "signal_implemented" to
+                ucrtImplementedCount(microsoftSignalFunctions),
+            "signal_not_tested" to (
+                testedSignalFunctions.size -
+                    equivalentCount(testedSignalFunctions)
+                ),
             "signal_microsoft_ucrt_total" to
                 microsoftSignalFunctions.size,
+            "signal_microsoft_ucrt_verified" to
+                ucrtImplementedCount(microsoftSignalFunctions),
 
-            "signal_microsoft_ucrt_verified" to 0,
+            // SINAIS POSIX
 
-            // SIGNAL - POSIX/BIONIC
-
-            "signal_posix_total" to
-                testedPosixSignalFunctions.size,
-
+            "signal_posix_total" to testedPosixSignalFunctions.size,
             "signal_posix_tested" to
-                posixSignalImplemented,
-
+                equivalentCount(testedPosixSignalFunctions),
             "signal_posix_implemented" to
-                posixSignalImplemented,
-
-            "signal_posix_not_tested" to
-                (testedPosixSignalFunctions.size -
-                    posixSignalImplemented),
-
+                ucrtImplementedCount(testedPosixSignalFunctions),
+            "signal_posix_not_tested" to (
+                testedPosixSignalFunctions.size -
+                    equivalentCount(testedPosixSignalFunctions)
+                ),
             "signal_posix_microsoft_ucrt_verified" to 0,
 
-            // SEARCH / SORT - APIs C
+            // PESQUISA E ORDENAÇÃO
 
-            "search_sort_total" to
-                testedSearchSortFunctions.size,
-
+            "search_sort_total" to testedSearchSortFunctions.size,
             "search_sort_tested" to
-                searchSortImplemented,
-
+                equivalentCount(testedSearchSortFunctions),
             "search_sort_implemented" to
-                searchSortImplemented,
-
-            "search_sort_not_tested" to
-                (testedSearchSortFunctions.size -
-                    searchSortImplemented),
-
+                ucrtImplementedCount(microsoftSearchSortFunctions),
+            "search_sort_not_tested" to (
+                testedSearchSortFunctions.size -
+                    equivalentCount(testedSearchSortFunctions)
+                ),
             "search_sort_microsoft_ucrt_total" to
                 microsoftSearchSortFunctions.size,
+            "search_sort_microsoft_ucrt_verified" to
+                ucrtImplementedCount(microsoftSearchSortFunctions),
 
-            "search_sort_microsoft_ucrt_verified" to 0,
-
-            // RUNTIME - ANDROID C++ RUNTIME
+            // RUNTIME ANDROID
 
             "runtime_total" to testedRuntimeFunctions.size,
-
-            "runtime_tested" to runtimeImplemented,
-
-            "runtime_implemented" to runtimeImplemented,
-
-            "runtime_not_tested" to
-                (testedRuntimeFunctions.size - runtimeImplemented),
-
+            "runtime_tested" to equivalentCount(testedRuntimeFunctions),
+            "runtime_implemented" to
+                ucrtImplementedCount(testedRuntimeFunctions),
+            "runtime_not_tested" to (
+                testedRuntimeFunctions.size -
+                    equivalentCount(testedRuntimeFunctions)
+                ),
             "runtime_equivalent_total" to
                 testedRuntimeFunctions.size,
 
-            // Microsoft UCRT permanece sem verificação real.
+            // RUNTIME MICROSOFT
 
             "runtime_microsoft_ucrt_total" to
                 microsoftRuntimeFunctions.size,
-
-            "runtime_microsoft_ucrt_verified" to 0,
-
-            "runtime_microsoft_ucrt_not_verified" to
-                microsoftRuntimeFunctions.size
+            "runtime_microsoft_ucrt_verified" to
+                ucrtImplementedCount(microsoftRuntimeFunctions),
+            "runtime_microsoft_ucrt_not_verified" to (
+                microsoftRuntimeFunctions.size -
+                    ucrtImplementedCount(microsoftRuntimeFunctions)
+                )
         )
     }
 }
